@@ -1,0 +1,436 @@
+import { createServer } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const hosted = process.env.VERCEL === '1';
+const demo = !hosted && !process.env.TURSO_DATABASE_URL && process.argv.includes('--demo');
+const port = Number(process.env.PORT || 3000);
+const host = process.env.HOST || (hosted ? '0.0.0.0' : '127.0.0.1');
+const secure = hosted || process.env.SECURE_COOKIES === '1';
+const uploadLimitMb = hosted ? 3 : 5;
+const root = dirname(fileURLToPath(import.meta.url));
+const schema = `
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL,
+    role TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, phone TEXT DEFAULT '',
+    qualifications TEXT DEFAULT '', skills TEXT DEFAULT '', experience TEXT DEFAULT '',
+    company TEXT DEFAULT '', about TEXT DEFAULT '', verification TEXT DEFAULT 'unsubmitted',
+    cv INTEGER REFERENCES files(id), document INTEGER REFERENCES files(id)
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS files (
+    id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL, data BLOB NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id), company TEXT NOT NULL,
+    title TEXT NOT NULL, location TEXT NOT NULL, category TEXT NOT NULL, salary TEXT NOT NULL,
+    type TEXT NOT NULL, description TEXT NOT NULL, requirements TEXT NOT NULL,
+    status TEXT NOT NULL, expires TEXT NOT NULL, created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS applications (
+    id INTEGER PRIMARY KEY, job INTEGER NOT NULL REFERENCES jobs(id),
+    seeker INTEGER NOT NULL REFERENCES users(id), cv INTEGER NOT NULL REFERENCES files(id),
+    status TEXT NOT NULL DEFAULT 'Submitted', created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(job, seeker)
+  );
+  CREATE TABLE IF NOT EXISTS demo_fixtures (name TEXT PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS auth_attempts (
+    client TEXT PRIMARY KEY, count INTEGER NOT NULL, expires INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS auth_attempts_expires ON auth_attempts(expires);
+`;
+
+async function connectDatabase() {
+  const url = process.env.TURSO_DATABASE_URL;
+  if (hosted || url) {
+    if (!url || !process.env.TURSO_AUTH_TOKEN) {
+      throw new Error('Connect Turso and configure TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.');
+    }
+    const { createClient } = await import('@libsql/client');
+    const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+    await client.executeMultiple(schema);
+    return {
+      all: async (sql, ...args) => (await client.execute({sql,args})).rows,
+      run: async (sql, ...args) => {
+        const result = await client.execute({sql,args});
+        return { changes:result.rowsAffected, lastInsertRowid:Number(result.lastInsertRowid) };
+      }
+    };
+  }
+  const dbFile = resolve(process.env.DB_PATH || resolve(root, 'data', demo ? 'demo.sqlite' : 'portal.sqlite'));
+  mkdirSync(dirname(dbFile), { recursive: true });
+  const db = new DatabaseSync(dbFile);
+  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;'+schema);
+  return {
+    all: (sql, ...args) => db.prepare(sql).all(...args),
+    run: (sql, ...args) => db.prepare(sql).run(...args),
+    exec: sql => db.exec(sql)
+  };
+}
+const database = await connectDatabase();
+const { all, run } = database;
+const get = async (sql, ...args) => (await all(sql,...args))[0];
+const hash = value => createHash('sha256').update(value).digest('hex');
+const derive = promisify(scrypt);
+async function passwordHash(password, salt = randomBytes(16).toString('hex')) {
+  return salt + ':' + (await derive(password, salt, 64)).toString('hex');
+}
+const compare = (a, b) => timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL?.trim().toLowerCase() || (demo ? 'admin@example.test' : '');
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || (demo ? 'ThanveerDemo2026!' : '');
+if ((hosted || ADMIN_EMAIL || ADMIN_PASSWORD) && (!ADMIN_EMAIL || ADMIN_PASSWORD.length < 12 || (hosted && ADMIN_EMAIL.endsWith('.test')))) {
+  throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD together. Use at least 12 password characters.');
+}
+if (ADMIN_EMAIL && !await get('SELECT id FROM users WHERE email=?',ADMIN_EMAIL)) {
+  await run("INSERT OR IGNORE INTO users(name,email,password,role) VALUES(?,?,?,'admin')",
+    'Portal Admin', ADMIN_EMAIL, await passwordHash(ADMIN_PASSWORD));
+}
+const DEMO_SEEKER_EMAIL = 'demo.seeker@example.test';
+if (demo && !await get('SELECT id FROM users WHERE email=?',DEMO_SEEKER_EMAIL)) {
+  await run("INSERT OR IGNORE INTO users(name,email,password,role) VALUES(?,?,?,'seeker')",
+    'Demo Job Seeker', DEMO_SEEKER_EMAIL, await passwordHash('ThanveerSeeker2026!'));
+}
+const DEMO_RECRUITER_EMAIL = 'demo.recruiter@example.test';
+if (demo && !await get('SELECT id FROM users WHERE email=?',DEMO_RECRUITER_EMAIL)) {
+  await run(`INSERT OR IGNORE INTO users(name,email,password,role,company,about,verification)
+    VALUES(?,?,?,'recruiter',?,?,'approved')`,
+  'Demo Recruiter', DEMO_RECRUITER_EMAIL, await passwordHash('ThanveerRecruiter2026!'),
+  'Demo Gulf Recruitment', 'Fictional company for testing recruiter features.');
+}
+const categories = ['IT & Software','Sales & Marketing','Healthcare','Hospitality','Education','Office & Admin'];
+const types = ['Full-time','Part-time','Contract','Internship'];
+if (demo && !await get("SELECT id FROM users WHERE email='listings@example.test'")) {
+  const owner = (await run("INSERT INTO users(name,email,password,role,verification) VALUES(?,?,?,'recruiter','approved')",
+    'Demo Listings', 'listings@example.test', await passwordHash(randomBytes(32).toString('hex')))).lastInsertRowid;
+  const samples = [
+    ['Frontend Developer','Malabar Digital','Kannur','₹25,000 – ₹40,000',0],
+    ['Sales Executive','Coastline Retail','Thalassery','₹18,000 – ₹28,000',1],
+    ['Staff Nurse','North Coast Care','Kannur','₹22,000 – ₹35,000',2],
+    ['Guest Relations Associate','Palm Cove Retreat','Payyambalam','₹16,000 – ₹24,000',3],
+    ['Primary School Teacher','Greenfield Learning','Taliparamba','₹20,000 – ₹32,000',4],
+    ['Office Administrator','Beacon Services','Mattannur','₹18,000 – ₹25,000',5]
+  ];
+  for (const [title, company, location, salary, category] of samples) {
+    await run(`INSERT INTO jobs(owner,company,title,location,category,salary,type,description,requirements,status,expires)
+      VALUES(?,?,?,?,?,?,'Full-time',?,?,'live',date('now','+60 days'))`,
+    owner, company, title, location, categories[category], salary,
+    `Join ${company} as a ${title.toLowerCase()} in ${location}. Work with a local team and help deliver an excellent experience for our customers and community.`,
+    'Relevant qualifications, clear communication and the ability to work collaboratively.');
+  }
+}
+if (demo && !await get("SELECT name FROM demo_fixtures WHERE name='gulf-jobs'")) {
+  const { id: owner } = await get("SELECT id FROM users WHERE email='listings@example.test'");
+  const samples = [
+    ['Office Administrator','Gulf Beacon Services','Kuwait City, Kuwait','KWD 350–500 / month',5],
+    ['Primary School Teacher','Manama Learning Centre','Manama, Bahrain','BHD 480–680 / month',4],
+    ['Guest Relations Associate','Muscat Palm Retreat','Muscat, Oman','OMR 300–450 / month',3],
+    ['Staff Nurse','Doha Coast Care','Doha, Qatar','QAR 5,000–7,500 / month',2],
+    ['Sales Executive','Riyadh Coastline Retail','Riyadh, Saudi Arabia','SAR 4,000–6,000 / month',1],
+    ['Frontend Developer','Creekside Digital','Dubai, UAE','AED 6,000–9,000 / month',0]
+  ];
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    if ((await run("INSERT OR IGNORE INTO demo_fixtures VALUES('gulf-jobs')")).changes) {
+      for (const [title, company, location, salary, category] of samples) {
+        await run(`INSERT INTO jobs(owner,company,title,location,category,salary,type,description,requirements,status,expires)
+          VALUES(?,?,?,?,?,?,'Full-time',?,?,'live',date('now','+60 days'))`,
+        owner, company, title, location, categories[category], salary,
+        `Join ${company} as a ${title.toLowerCase()} in ${location}.`,
+        'Relevant qualifications and experience, clear communication, and the ability to work with a team.');
+      }
+    }
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+function check(condition, status, message) {
+  if (!condition) throw new HttpError(status, message);
+}
+function field(body, key, max, required = true) {
+  const value = typeof body[key] === 'string' ? body[key].trim() : '';
+  check(value.length <= max && (!required || value), 400, `Check the ${key} field.`);
+  return value;
+}
+async function json(req) {
+  check(req.headers['content-type']?.split(';')[0] === 'application/json', 415, 'Send JSON.');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    check(size <= Math.ceil(uploadLimitMb * 1024 * 1024 / 3) * 4 + 30_000, 413, 'The upload is too large.');
+    chunks.push(chunk);
+  }
+  try {
+    const body = JSON.parse(Buffer.concat(chunks));
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+  } catch {}
+  throw new HttpError(400, 'Invalid request data.');
+}
+async function upload(user, file) {
+  check(file && typeof file.name === 'string' && typeof file.data === 'string', 400, 'Select a PDF.');
+  const data = Buffer.from(file.data, 'base64');
+  check(data.length <= uploadLimitMb * 1024 * 1024 && data.subarray(0, 5).toString() === '%PDF-',
+    400, `Upload a PDF up to ${uploadLimitMb} MB.`);
+  return (await run('INSERT INTO files(owner,name,data) VALUES(?,?,?)', user.id, file.name.slice(0, 120), data)).lastInsertRowid;
+}
+function isoDate() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit' });
+  return parts.format(new Date());
+}
+const userFields = 'id,name,email,role,phone,qualifications,skills,experience,company,about,verification,cv,document';
+const jobSelect = `SELECT j.*, (u.verification='approved' OR u.role='admin') AS verified
+  FROM jobs j JOIN users u ON u.id=j.owner`;
+const visible = "j.status='live' AND j.expires>=? AND u.active=1 AND (u.verification='approved' OR u.role='admin')";
+const publicFiles = new Map([
+  ['/', ['index.html','text/html; charset=utf-8']], ['/app.js',['app.js','text/javascript; charset=utf-8']],
+  ['/style.css',['style.css','text/css; charset=utf-8']],
+  ['/dubai.webp',['dubai.webp','image/webp']], ['/mark.svg',['mark.svg','image/svg+xml']]
+]);
+async function authLimit(req) {
+  const now = Date.now();
+  const ip = (hosted ? req.headers['x-real-ip'] : req.socket.remoteAddress) || 'unknown';
+  const client = hash(ip);
+  await run('DELETE FROM auth_attempts WHERE expires<=?',now);
+  const attempt = await get(`INSERT INTO auth_attempts(client,count,expires) VALUES(?,1,?)
+    ON CONFLICT(client) DO UPDATE SET count=auth_attempts.count+1
+    WHERE auth_attempts.count<20 RETURNING count`,client,now+600_000);
+  check(attempt,429,'Too many attempts. Try again in ten minutes.');
+  return client;
+}
+function cookie(res, value, age) {
+  res.setHeader('Set-Cookie', `${secure ? '__Host-tk' : 'tk'}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? '; Secure' : ''}`);
+}
+function jobInput(body) {
+  const values = [
+    field(body,'company',100), field(body,'title',100), field(body,'location',80),
+    field(body,'category',40), field(body,'salary',80), field(body,'type',30),
+    field(body,'description',4000), field(body,'requirements',3000), field(body,'expires',10)
+  ];
+  check(categories.includes(values[3]) && types.includes(values[5]),400,'Choose a category and employment type.');
+  const expiry = new Date(values[8] + 'T00:00:00Z');
+  check(Number.isFinite(+expiry) && expiry.toISOString().slice(0,10) === values[8] && values[8] >= isoDate(),
+    400,'Choose a valid closing date on or after today.');
+  return values;
+}
+
+async function route(req, res, path) {
+  const method = req.method;
+  const token = req.headers.cookie?.match(/(?:^|; )(?:(?:__Host-)?tk)=([a-f0-9]{64})(?:;|$)/)?.[1];
+  const user = token && await get(`SELECT ${userFields.split(',').map(key => 'u.'+key).join(',')}
+    FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=? AND s.expires>? AND u.active=1`, hash(token), Date.now());
+  function allow(...roles) {
+    check(user,401,'Log in to continue.');
+    check(roles.includes(user.role),403,'This action is unavailable for your account.');
+  }
+  if (method !== 'GET') {
+    const requestHost = hosted ? req.headers['x-forwarded-host'] || req.headers.host : req.headers.host;
+    const allowedOrigin = process.env.APP_ORIGIN || (hosted ? `https://${requestHost}` : secure ? '' : `http://${requestHost}`);
+    check(req.headers.origin && req.headers.origin === allowedOrigin,403,'Request origin was rejected.');
+  }
+  if (method === 'GET' && path === '/api/session') return { user: user || null, demo, uploadLimitMb };
+  if (method === 'GET' && path === '/api/jobs') {
+    return all(`${jobSelect} WHERE ${visible} ORDER BY j.created DESC,j.id DESC`, isoDate());
+  }
+  if (method === 'POST' && ['/api/login','/api/register'].includes(path)) {
+    const authClient = await authLimit(req);
+    const body = await json(req);
+    const email = field(body,'email',254).toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && password.length <= 128 && password.length,400,'Enter a valid email and password.');
+    let id;
+    if (path === '/api/register') {
+      const name = field(body,'name',100);
+      check(['seeker','recruiter'].includes(body.role) && password.length >= 12,400,'Choose an account type and use at least 12 password characters.');
+      check(email !== ADMIN_EMAIL,409,'An account already uses that email.');
+      const encoded = await passwordHash(password);
+      const result = await run('INSERT OR IGNORE INTO users(name,email,password,role) VALUES(?,?,?,?)',name,email,encoded,body.role);
+      check(result.changes,409,'An account already uses that email.');
+      id = result.lastInsertRowid;
+    } else {
+      const account = await get('SELECT id,password,active,role FROM users WHERE email=?',email);
+      const stored = account?.password || '00000000000000000000000000000000:'+'0'.repeat(128);
+      const encoded = await passwordHash(password, stored.split(':')[0]);
+      check(compare(encoded, stored) && account?.active && (!body.adminOnly || account.role==='admin'),
+        401,'Email or password is incorrect.');
+      id = account.id;
+    }
+    await run('DELETE FROM auth_attempts WHERE client=?',authClient);
+    if (token) await run('DELETE FROM sessions WHERE token=?',hash(token));
+    await run('DELETE FROM sessions WHERE expires<=?',Date.now());
+    const fresh = randomBytes(32).toString('hex');
+    await run('INSERT INTO sessions VALUES(?,?,?)',hash(fresh),id,Date.now()+604800000);
+    cookie(res,fresh,604800);
+    return { user: await get(`SELECT ${userFields} FROM users WHERE id=?`,id) };
+  }
+  if (method === 'POST' && path === '/api/logout') {
+    if (token) await run('DELETE FROM sessions WHERE token=?',hash(token));
+    cookie(res,'',0);
+    return {};
+  }
+  if (method === 'POST' && path === '/api/profile') {
+    allow('seeker','recruiter');
+    const body = await json(req);
+    const name = field(body,'name',100);
+    if (user.role === 'seeker') {
+      const details = ['phone','qualifications','skills','experience'].map(key => field(body,key,1000,false));
+      const cv = body.file ? await upload(user,body.file) : user.cv;
+      await run('UPDATE users SET name=?,phone=?,qualifications=?,skills=?,experience=?,cv=? WHERE id=?',name,...details,cv,user.id);
+    } else {
+      const company = field(body,'company',100);
+      const about = field(body,'about',2000);
+      check(body.file || user.document,400,'Upload a company verification PDF.');
+      const changed = Boolean(body.file || company !== user.company || about !== user.about);
+      const document = body.file ? await upload(user,body.file) : user.document;
+      const verification = changed || user.verification === 'rejected' ? 'pending' : user.verification;
+      await run('UPDATE users SET name=?,company=?,about=?,document=?,verification=? WHERE id=?',name,company,about,document,verification,user.id);
+    }
+    return { user: await get(`SELECT ${userFields} FROM users WHERE id=?`,user.id) };
+  }
+  if (method === 'GET' && path === '/api/dashboard') {
+    allow('seeker','recruiter','admin');
+    if (user.role === 'seeker') return { applications: await all(`SELECT a.id,a.status,a.created,j.title,j.company,j.location
+      FROM applications a JOIN jobs j ON a.job=j.id WHERE a.seeker=? ORDER BY a.id DESC`,user.id) };
+    if (user.role === 'recruiter') return {
+      jobs: await all(`${jobSelect} WHERE j.owner=? ORDER BY j.id DESC`,user.id),
+      applications: await all(`SELECT a.id,a.status,a.created,a.cv,j.title,u.name,u.email,u.qualifications,u.skills,u.experience
+        FROM applications a JOIN jobs j ON a.job=j.id JOIN users u ON a.seeker=u.id WHERE j.owner=? ORDER BY a.id DESC`,user.id)
+    };
+    return {
+      users: await all("SELECT id,name,email,role,company,about,verification,document,active FROM users WHERE role!='admin' ORDER BY id DESC"),
+      jobs: await all(`${jobSelect} ORDER BY j.id DESC`),
+      applications: (await get('SELECT COUNT(*) AS total FROM applications')).total,
+      live: (await get(`SELECT COUNT(*) AS total FROM jobs j JOIN users u ON u.id=j.owner WHERE ${visible}`,isoDate())).total
+    };
+  }
+  let match = path.match(/^\/api\/jobs(?:\/(\d+))?$/);
+  if (method === 'POST' && match) {
+    allow('recruiter','admin');
+    const id = Number(match[1]);
+    const body = await json(req);
+    if (user.role === 'recruiter') body.company = user.company;
+    const values = jobInput(body);
+    const status = user.role === 'admin' ? body.status : 'pending';
+    check(user.role !== 'recruiter' || user.verification === 'approved',403,'Your company must be verified before submitting jobs.');
+    check(['live','pending'].includes(status),400,'Choose a valid publication status.');
+    if (id) {
+      const job = await get('SELECT owner,status FROM jobs WHERE id=?',id);
+      check(job && (job.owner === user.id || user.role === 'admin'),404,'Job not found.');
+      if (status === 'live') {
+        const owner = await get('SELECT active,role,verification FROM users WHERE id=?',job.owner);
+        check(owner.active && (owner.role === 'admin' || owner.verification === 'approved'),409,'The recruiter must be active and verified.');
+      }
+      await run('UPDATE jobs SET company=?,title=?,location=?,category=?,salary=?,type=?,description=?,requirements=?,expires=?,status=? WHERE id=?',...values,status,id);
+    } else {
+      await run('INSERT INTO jobs(company,title,location,category,salary,type,description,requirements,expires,status,owner) VALUES(?,?,?,?,?,?,?,?,?,?,?)',...values,status,user.id);
+    }
+    return {};
+  }
+  match = path.match(/^\/api\/jobs\/(\d+)\/(apply|status)$/);
+  if (method === 'POST' && match) {
+    const id = Number(match[1]);
+    if (match[2] === 'apply') {
+      allow('seeker');
+      check(await get(`${jobSelect} WHERE j.id=? AND ${visible}`,id,isoDate()),404,'This vacancy is no longer available.');
+      check(user.cv,400,'Upload your CV in your profile before applying.');
+      check((await run('INSERT OR IGNORE INTO applications(job,seeker,cv) VALUES(?,?,?)',id,user.id,user.cv)).changes,409,'You already applied for this job.');
+    } else {
+      allow('admin','recruiter');
+      const job = await get(`${jobSelect} WHERE j.id=?`,id);
+      check(job && (user.role === 'admin' || job.owner === user.id),404,'Job not found.');
+      const { status } = await json(req);
+      check((user.role === 'admin' ? ['live','rejected','closed'] : ['closed']).includes(status),400,'Invalid status.');
+      if (status === 'live') {
+        check(job.verified && job.expires >= isoDate() && (await get('SELECT active FROM users WHERE id=?',job.owner)).active,
+          409,'The job must be open and the recruiter must be active and verified.');
+      }
+      await run('UPDATE jobs SET status=? WHERE id=?',status,id);
+    }
+    return {};
+  }
+  match = path.match(/^\/api\/users\/(\d+)$/);
+  if (method === 'POST' && match) {
+    allow('admin');
+    const account = await get("SELECT * FROM users WHERE id=? AND role!='admin'",Number(match[1]));
+    check(account,404,'Account not found.');
+    const { action } = await json(req);
+    if (['approve','reject'].includes(action)) {
+      check(account.role === 'recruiter' && account.document,400,'The recruiter must submit verification documents.');
+      await run('UPDATE users SET verification=? WHERE id=?',action === 'approve' ? 'approved' : 'rejected',account.id);
+    } else {
+      check(['disable','enable'].includes(action),400,'Invalid action.');
+      await run('UPDATE users SET active=? WHERE id=?',action === 'enable' ? 1 : 0,account.id);
+      if (action === 'disable') await run('DELETE FROM sessions WHERE user=?',account.id);
+    }
+    return {};
+  }
+  match = path.match(/^\/api\/applications\/(\d+)$/);
+  if (method === 'POST' && match) {
+    allow('recruiter','admin');
+    const id = Number(match[1]);
+    const application = await get('SELECT j.owner FROM applications a JOIN jobs j ON a.job=j.id WHERE a.id=?',id);
+    check(application && (user.role === 'admin' || application.owner === user.id),404,'Application not found.');
+    const { status } = await json(req);
+    check(['Submitted','In review','Shortlisted','Rejected','Hired'].includes(status),400,'Invalid application status.');
+    await run('UPDATE applications SET status=? WHERE id=?', status,id);
+    return {};
+  }
+  match = path.match(/^\/api\/files\/(\d+)$/);
+  if (method === 'GET' && match) {
+    allow('seeker','recruiter','admin');
+    const file = await get('SELECT id,owner,name FROM files WHERE id=?',Number(match[1]));
+    const applicant = file && user.role === 'recruiter' && await get(
+      'SELECT a.id FROM applications a JOIN jobs j ON a.job=j.id WHERE a.cv=? AND j.owner=?',file.id,user.id);
+    const verification = file && user.role === 'admin' && await get('SELECT id FROM users WHERE document=?',file.id);
+    check(file && (file.owner === user.id || verification || applicant),404,'File not found.');
+    const stored = await get('SELECT data FROM files WHERE id=?',file.id);
+    check(stored,404,'File not found.');
+    const encodedName = encodeURIComponent(file.name.toWellFormed()).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16));
+    res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename*=UTF-8''${encodedName}`});
+    res.end(Buffer.from(stored.data));
+    return;
+  }
+  throw new HttpError(404,'Page not found.');
+}
+
+createServer(async (req,res) => {
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Referrer-Policy','same-origin');
+  res.setHeader('X-Frame-Options','DENY');
+  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  if (secure) res.setHeader('Strict-Transport-Security','max-age=31536000');
+  try {
+    const path = new URL(req.url,'http://localhost').pathname;
+    const file = publicFiles.get(path);
+    if (file && req.method === 'GET') {
+      let content;
+      try { content = readFileSync(resolve(root,'public',file[0])); }
+      catch { throw new HttpError(404,'Asset not found.'); }
+      res.writeHead(200,{'Content-Type':file[1]});
+      return res.end(content);
+    }
+    res.setHeader('Cache-Control','no-store');
+    const response = await route(req,res,path);
+    if (!res.writableEnded) {
+      res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});
+      res.end(JSON.stringify(response));
+    }
+  } catch (error) {
+    if (!error.status) console.error(error);
+    if (!res.headersSent && !res.destroyed) {
+      res.writeHead(error.status || 500,{'Content-Type':'application/json; charset=utf-8'});
+      res.end(JSON.stringify({ error: error.status ? error.message : 'Something went wrong. Please try again.' }));
+    }
+  }
+}).listen(port,host,()=>console.log(`Thanveer Kannur Jobs is running at http://${host}:${port}${demo ? ' (demo)' : ''}`));

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f6ff">
+  <meta name="description" content="Find jobs from verified recruiters in Dubai, across the Gulf, and in Kerala.">
+  <title>Thanveer Kannur Jobs</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@1&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="header">
+    <div class="wrap topbar">
+      <a class="brand" href="#home" aria-label="Thanveer Kannur Jobs home">
+        <img src="/mark.svg" alt="" width="40" height="40">
+        <span>Thanveer Kannur<small>JOBS PORTAL</small></span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a class="active" href="#home">Find jobs</a>
+        <button type="button" data-action="employers">For employers</button>
+      </nav>
+      <div class="header-actions" id="header-actions"></div>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <div id="home">
+      <section class="hero">
+        <div class="wrap hero-inner">
+          <div class="hero-copy">
+            <h1>Find your next job <em>in the Gulf.</em></h1>
+            <p id="hero-description">Explore vacancies from verified employers in Dubai, across the GCC, and in Kerala.</p>
+            <form id="search-form" class="searchbar" role="search" aria-label="Find jobs">
+              <label><span class="search-icon" data-icon="search"></span><span class="field-wrap"><b>Job or keyword</b><input name="query" placeholder="e.g. Sales executive" aria-label="Job title, keyword or company"></span></label>
+              <label><span class="search-icon" data-icon="pin"></span><span class="field-wrap"><b>Location</b><input name="location" placeholder="e.g. Dubai" aria-label="City, country or region" list="locations"></span></label>
+              <datalist id="locations"><option>Dubai</option><option>UAE</option><option>GCC</option><option>Saudi Arabia</option><option>Qatar</option><option>Oman</option><option>Bahrain</option><option>Kuwait</option><option>Kerala</option><option>Kannur</option></datalist>
+              <button class="button primary" type="submit">Search jobs <span data-icon="arrow"></span></button>
+            </form>
+            <div class="popular"><strong>Popular locations</strong>
+              <button type="button" data-location="Dubai">Dubai</button><button type="button" data-location="GCC">GCC</button><button type="button" data-location="Saudi Arabia">Saudi Arabia</button><button type="button" data-location="Qatar">Qatar</button><button type="button" data-location="Kerala">Kerala</button>
+            </div>
+          </div>
+          <div class="hero-media">
+            <img src="/dubai.webp" alt="" fetchpriority="high" width="1024" height="1280">
+            <button class="hero-location" type="button" data-location="Dubai">
+              <span class="spot-icon" data-icon="pin"></span>
+              <span><b>Explore jobs in Dubai</b><small>United Arab Emirates</small></span>
+              <span class="spot-arrow" data-icon="external"></span>
+            </button>
+          </div>
+        </div>
+      </section>
+      <div class="discovery-board">
+        <div class="wrap board-inner">
+          <aside class="categories" aria-labelledby="categories-heading">
+            <h2 id="categories-heading">
+              <span class="category-heading-text">Browse by category</span>
+              <button class="category-toggle" type="button" data-action="toggle-categories" aria-expanded="false" aria-controls="category-grid">
+                Browse by category <span data-icon="chevron"></span>
+              </button>
+            </h2>
+            <div class="category-grid" id="category-grid"></div>
+          </aside>
+          <section class="listings" id="jobs" aria-labelledby="jobs-heading">
+            <div class="section-intro">
+              <div><h2 id="jobs-heading" tabindex="-1">Latest jobs</h2><p id="results-copy">Open roles from verified employers.</p></div>
+              <label class="sort"><span>Sort by</span>
+                <select id="sort" aria-label="Sort jobs"><option value="latest">Most recent</option><option value="oldest">Oldest first</option><option value="az">Job title A–Z</option></select>
+              </label>
+            </div>
+            <div id="filter-summary"></div>
+            <div id="job-grid" class="job-grid" aria-live="polite"></div>
+          </section>
+        </div>
+      </div>
+      <section class="wrap employer-callout">
+        <div class="employer-copy"><span class="employer-icon" data-icon="brief"></span><div><h2>Hiring for your team?</h2><p>Post a vacancy for free and reach candidates across the Gulf and Kerala.</p></div></div>
+        <button class="button" data-action="employers">Post a job <span data-icon="arrow"></span></button>
+      </section>
+    </div>
+    <section id="dashboard" class="wrap dashboard" hidden></section>
+  </main>
+  <footer class="footer">
+    <div class="wrap"><a class="brand" href="#home"><img src="/mark.svg" alt="" width="38" height="38"><span>Thanveer Kannur<small>JOBS PORTAL</small></span></a>
+    <div class="footer-links">
+      <button type="button" class="text-button" data-action="admin-login">Admin sign-in</button>
+      <a href="https://www.instagram.com/thanveerkannurofficial/" target="_blank" rel="noopener noreferrer">Thanveer Kannur Official <span data-icon="external"></span></a>
+    </div></div>
+  </footer>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-inner"></div></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

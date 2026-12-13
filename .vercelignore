@@ -1,0 +1,7 @@
+data/
+*.sqlite
+*.sqlite-*
+.env*
+!.env.example
+node_modules/
+Start Demo.cmd

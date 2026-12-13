@@ -1,0 +1,40 @@
+# Thanveer Kannur Jobs
+
+A mobile-friendly recruitment portal focused on Dubai, the GCC and Kerala. Recruiters can post vacancies in any location. Local mode uses Node.js 24 and SQLite. The Vercel deployment uses Turso for persistent storage.
+
+## Open the demo
+
+Double-click **Start Demo.cmd** on Windows or run `npm run demo` from this folder. Open [the local portal](http://127.0.0.1:3000).
+
+Use **Admin sign-in** in the footer with email `admin@example.test` and password `ThanveerDemo2026!` to explore the admin dashboard. Use **Create an account** from the login dialog to make a job seeker account, or **Post a job** to register as a recruiter. Demo vacancies in the GCC and Kerala are fictional. The demo database is stored in `data/demo.sqlite` by default.
+
+The ready-to-use job seeker account is `demo.seeker@example.test` with password `ThanveerSeeker2026!`. Sign in through **Log in** and add a sample PDF CV in **My profile** to try submitting an application.
+
+The pre-verified recruiter account is `demo.recruiter@example.test` with password `ThanveerRecruiter2026!`. Sign in through **Log in** to submit a demo vacancy for admin review.
+
+## Run a clean instance
+
+From PowerShell in this folder, set your own admin email and a unique password of at least 12 characters, then start the server.
+
+```powershell
+$env:ADMIN_EMAIL = 'your-admin@example.com'
+$adminCredential = Get-Credential -UserName $env:ADMIN_EMAIL -Message 'Choose your portal admin password'
+$env:ADMIN_PASSWORD = $adminCredential.GetNetworkCredential().Password
+npm start
+```
+
+On first start, the app creates the admin account and opens an empty SQLite database at `data/portal.sqlite`. Subsequent starts preserve existing accounts and passwords. You can override the local bind address, port and database filename with `HOST`, `PORT` and `DB_PATH`.
+
+## Deploy to Vercel
+
+Import this repository in Vercel with the repository root as the project directory and Node.js 24.x as the runtime. Connect a Turso database through the Vercel Marketplace, which provides `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. In **Settings → Environment Variables**, set your production `ADMIN_EMAIL` and a unique `ADMIN_PASSWORD` of at least 12 characters. After configuring storage and credentials, deploy or redeploy the production branch. The first successful start initializes a clean database with your admin account. Existing databases retain their accounts and passwords.
+
+You can also deploy with `vercel deploy --prod` using a signed-in Vercel CLI. The production app always uses HTTPS-only cookies and its Turso connection. PDFs are stored in the database and downloaded only through authorized routes. The Vercel upload limit is 3 MB per PDF to leave space for Base64 encoding within the function request limit. Local demo accounts, example listings, and local data files stay out of the production database.
+
+## Publishing and applications
+
+1. A recruiter submits company details and a verification PDF.
+2. An admin reviews the document under **Recruiters** and approves the account.
+3. The verified recruiter submits a vacancy. The admin publishes it from **Job postings**. Admins can also enter and publish a vacancy directly.
+4. A job seeker uploads a PDF CV under **My profile**, applies to a vacancy, and sees its status under **My applications**.
+5. The recruiter downloads submitted CVs and updates application status from **Applicants**. Editing a recruiter vacancy returns it to review. Vacancies disappear from public search after their closing date or when closed.
