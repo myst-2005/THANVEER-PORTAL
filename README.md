@@ -33,8 +33,8 @@ You can also deploy with `vercel deploy --prod` using a signed-in Vercel CLI. Th
 
 ## Publishing and applications
 
-1. A recruiter submits company details and a verification PDF.
-2. An admin reviews the document under **Recruiters** and approves the account.
+1. A recruiter saves their company details, uploads either a passport or Emirates ID as a PDF, then uploads the company trade licence as a second PDF.
+2. An admin reviews both documents under **Recruiters** and approves the account. The recruiter and admins can download the verification PDFs through the portal. Replacing a document sends the account back for review.
 3. The verified recruiter submits a vacancy. The admin publishes it from **Job postings**. Admins can also enter and publish a vacancy directly.
 4. A job seeker uploads a PDF CV under **My profile**, applies to a vacancy, and sees its status under **My applications**.
 5. The recruiter downloads submitted CVs and updates application status from **Applicants**. Editing a recruiter vacancy returns it to review. Vacancies disappear from public search after their closing date or when closed.

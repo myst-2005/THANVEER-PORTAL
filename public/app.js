@@ -153,7 +153,7 @@ function textarea(label,key,value='',extra='required') {
 function select(label,key,values,selected) {
   return `<label>${label}<select name="${key}">${options(values,selected)}</select></label>`;
 }
-const fileField = label => `<label>${label}<input type="file" name="file" accept=".pdf,application/pdf"><small>PDF, up to ${state.uploadLimitMb} MB</small></label>`;
+const fileField = (label,required=false) => `<label>${label}<input type="file" name="file" accept=".pdf,application/pdf"${required?' required':''}><small>PDF, up to ${state.uploadLimitMb} MB</small></label>`;
 const errorMarkup = '<p class="error" role="alert"></p>';
 const submit = label => `<button class="button primary" type="submit">${label}</button>`;
 let pendingJob = null;
@@ -246,22 +246,54 @@ function list(rows,title,description) {
   return rows.length ? `<div class="dash-list">${rows.join('')}</div>` : empty(title,description);
 }
 const download = (id,label) => `<a class="button secondary" href="/api/files/${id}">${label}</a>`;
-function profile() {
-  const user = state.user;
-  const recruiter = user.role==='recruiter';
-  return `<div class="panel"><h2>${recruiter?'Company verification':'Your profile'}</h2>
-    ${recruiter?`<p>Verification status ${statusBadge(user.verification)}</p>`:'<p>Your CV is shared with the employer when you submit an application.</p>'}
+const identityTypes = { passport:'Passport', emirates_id:'Emirates ID' };
+function employerVerification(user) {
+  const hasCompany = Boolean(user.company && user.about);
+  return `<div class="panel"><h2>Company verification</h2>
+    <p>Verification status ${statusBadge(user.verification)}</p>
+    ${user.document?download(user.document,'Download previous verification PDF'):''}
     <form class="form" data-form="profile">
       ${input('Full name','name',user.name,'text','required maxlength="100"')}
-      ${recruiter ? input('Company name','company',user.company,'text','required maxlength="100"')+
-        textarea('Company details','about',user.about,'required maxlength="2000"')+
-        fileField('Verification document')+(user.document?download(user.document,'Download current document'):'')
-        : input('Phone number','phone',user.phone,'tel','maxlength="40"')+
-        textarea('Qualifications','qualifications',user.qualifications,'maxlength="1000"')+
-        textarea('Skills','skills',user.skills,'maxlength="1000"')+
-        textarea('Experience','experience',user.experience,'maxlength="1000"')+
-        fileField('CV or résumé')+(user.cv?download(user.cv,'Download current CV'):'')}
-      ${errorMarkup}${submit(recruiter?'Save company details':'Save profile')}
+      ${input('Company name','company',user.company,'text','required maxlength="100"')}
+      ${textarea('Company details','about',user.about,'required maxlength="2000"')}
+      ${errorMarkup}${submit('Save company details')}
+    </form>
+    <section class="verification-step" aria-labelledby="identity-step">
+      <h3 id="identity-step" tabindex="-1">1. Personal verification</h3>
+      <p>Choose a passport or Emirates ID. Only you and admins can access your verification documents.</p>
+      ${user.identity_document?download(user.identity_document,`Download ${identityTypes[user.identity_type] || 'identity document'}`):''}
+      ${hasCompany?`<form class="form" data-form="verification-identity">
+        <label>Document type<select name="type" required>
+          <option value="">Select a document type</option>
+          ${Object.entries(identityTypes).map(([type,label])=>`<option value="${type}"${user.identity_type===type?' selected':''}>${label}</option>`).join('')}
+        </select></label>
+        ${fileField('Identity document',true)}
+        ${errorMarkup}${submit(user.identity_document?'Replace identity document':'Upload identity document')}
+      </form>`:'<p>Save your company details to start verification.</p>'}
+    </section>
+    <section class="verification-step" aria-labelledby="licence-step">
+      <h3 id="licence-step" tabindex="-1">2. Company trade licence</h3>
+      ${user.trade_license?download(user.trade_license,'Download trade licence'):''}
+      ${user.identity_document?`<form class="form" data-form="verification-licence">
+        ${fileField('Trade licence',true)}
+        ${errorMarkup}${submit(user.trade_license?'Replace trade licence':'Upload trade licence')}
+      </form>`:'<p>Upload your identity document to unlock this step.</p>'}
+    </section>
+  </div>`;
+}
+function profile() {
+  const user = state.user;
+  if (user.role==='recruiter') return employerVerification(user);
+  return `<div class="panel"><h2>Your profile</h2>
+    <p>Your CV is shared with the employer when you submit an application.</p>
+    <form class="form" data-form="profile">
+      ${input('Full name','name',user.name,'text','required maxlength="100"')}
+      ${input('Phone number','phone',user.phone,'tel','maxlength="40"')}
+      ${textarea('Qualifications','qualifications',user.qualifications,'maxlength="1000"')}
+      ${textarea('Skills','skills',user.skills,'maxlength="1000"')}
+      ${textarea('Experience','experience',user.experience,'maxlength="1000"')}
+      ${fileField('CV or résumé')}${user.cv?download(user.cv,'Download current CV'):''}
+      ${errorMarkup}${submit('Save profile')}
     </form></div>`;
 }
 function dashJob(job) {
@@ -282,10 +314,14 @@ function dashUser(user) {
   let actions = '';
   if (user.role==='recruiter') {
     actions += statusBadge(user.verification);
-    if (user.document) {
-      actions += download(user.document,'Verification PDF');
-      if (user.verification!=='approved') actions += button('Approve','user-approve',user.id,'primary');
-      if (user.verification!=='rejected') actions += button('Reject','user-reject',user.id);
+    if (user.identity_document) actions += download(user.identity_document,identityTypes[user.identity_type] || 'Identity document');
+    if (user.trade_license) actions += download(user.trade_license,'Trade licence');
+    if (user.document) actions += download(user.document,'Previous verification PDF');
+    if (user.identity_document && user.trade_license && user.verification!=='approved') {
+      actions += button('Approve','user-approve',user.id,'primary');
+    }
+    if ((user.trade_license || user.document) && user.verification!=='rejected') {
+      actions += button('Reject','user-reject',user.id);
     }
   }
   actions += button(user.active?'Disable account':'Enable account',user.active?'user-disable':'user-enable',user.id);
@@ -308,7 +344,7 @@ function renderDashboard() {
   if (tab==='My applications') content = list(data.applications.map(item=>row(item.title,
     `${item.company} · Applied ${prettyDate(item.created)}`,statusBadge(item.status))), 'No applications yet','Your applications and their status will appear here.');
   if (tab==='Job postings') content = list(data.jobs.map(dashJob),'No job postings yet',
-    user.role==='recruiter'&&user.verification!=='approved'?'Submit company documents to start verification.':'Add a vacancy to start recruiting.');
+    user.role==='recruiter'&&user.verification!=='approved'?'Complete personal and company verification before posting a job.':'Add a vacancy to start recruiting.');
   if (tab==='Applicants') content = list(data.applications.map(dashApplicant),'No applicants yet','Applications to your jobs will appear here.');
   if (tab==='Recruiters' || tab==='Job seekers') content = list(data.users.filter(item=>item.role===(tab==='Recruiters'?'recruiter':'seeker')).map(dashUser),
     `No ${tab.toLowerCase()} yet`,'Registered accounts will appear here.');
@@ -410,6 +446,19 @@ document.addEventListener('submit',async event=>{
         await requestApply(job);
       }
     }
+    if (mode==='verification-identity' || mode==='verification-licence') {
+      const identity = mode==='verification-identity';
+      const endpoint = identity?'identity':'trade-license';
+      body.file = await filePayload(body.file);
+      state.user = (await api('/recruiter/verification/'+endpoint,body)).user;
+      notify(state.user.verification==='pending'?'Documents submitted for admin review.':
+        identity?'Identity document saved. Next, upload the trade licence.':'Trade licence saved.');
+      if (form.isConnected) {
+        renderDashboard();
+        $('#licence-step')?.focus();
+      }
+      await loadJobs();
+    }
     if (mode==='job') {
       if (body.status) body.status = body.status==='Publish now'?'live':'pending';
       await api('/jobs'+(form.dataset.id?'/'+form.dataset.id:''),body);
@@ -499,7 +548,18 @@ document.addEventListener('click',async event=>{
       }
       default:
         if (action.startsWith('job-')) await mutate('/jobs/'+id+'/status',{status:action.slice(4)},'Job status updated.');
-        if (action.startsWith('user-')) await mutate('/users/'+id,{action:action.slice(5)},'Account updated.');
+        if (action.startsWith('user-')) {
+          const accountAction = action.slice(5);
+          const body = {action:accountAction};
+          if (accountAction==='approve' || accountAction==='reject') {
+            const account = state.data.users.find(item=>item.id===id);
+            if (account.identity_document && account.trade_license) {
+              body.identityDocument = account.identity_document;
+              body.tradeLicense = account.trade_license;
+            }
+          }
+          await mutate('/users/'+id,body,'Account updated.');
+        }
     }
   } catch (error) { notify(error.message); }
 });

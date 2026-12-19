@@ -162,6 +162,10 @@ h2 { font-size: clamp(24px,3vw,34px); line-height: 1.18; font-weight: 800; lette
 .panel { max-width: 665px; padding: 21px; }
 .panel h2 { margin-bottom: 10px; font-size: 25px; }
 .panel p { margin-block: 4px 12px; color: var(--muted); }
+.panel > .button { margin-bottom: 12px; }
+.verification-step { margin-top: 20px; padding-top: 17px; border-top: 1px solid var(--line); }
+.verification-step h3 { font-size: 16px; }
+.verification-step > .button { margin-block: 8px 12px; }
 .dash-list { display: grid; gap: 7px; }
 .row-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; overflow-wrap: anywhere; }
 .row-card h3 { font-size: 16px; line-height: 1.3; }

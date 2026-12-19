@@ -27,6 +27,22 @@ const schema = `
   CREATE TABLE IF NOT EXISTS files (
     id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL, data BLOB NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS recruiter_documents (
+    recruiter INTEGER NOT NULL REFERENCES users(id),
+    slot TEXT NOT NULL CHECK (slot IN ('identity','trade-license')),
+    document_type TEXT CHECK (
+      (slot='identity' AND document_type IS NOT NULL AND document_type IN ('passport','emirates_id'))
+      OR (slot='trade-license' AND document_type IS NULL)
+    ),
+    file_id INTEGER NOT NULL UNIQUE REFERENCES files(id),
+    PRIMARY KEY (recruiter,slot)
+  );
+  CREATE TRIGGER IF NOT EXISTS remove_replaced_recruiter_document
+  AFTER UPDATE OF file_id ON recruiter_documents
+  WHEN OLD.file_id <> NEW.file_id
+  BEGIN
+    DELETE FROM files WHERE id=OLD.file_id;
+  END;
   CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id), company TEXT NOT NULL,
     title TEXT NOT NULL, location TEXT NOT NULL, category TEXT NOT NULL, salary TEXT NOT NULL,
@@ -57,6 +73,7 @@ async function connectDatabase() {
     await client.executeMultiple(schema);
     return {
       all: async (sql, ...args) => (await client.execute({sql,args})).rows,
+      batch: statements => client.batch(statements, 'write'),
       run: async (sql, ...args) => {
         const result = await client.execute({sql,args});
         return { changes:result.rowsAffected, lastInsertRowid:Number(result.lastInsertRowid) };
@@ -70,6 +87,16 @@ async function connectDatabase() {
   return {
     all: (sql, ...args) => db.prepare(sql).all(...args),
     run: (sql, ...args) => db.prepare(sql).run(...args),
+    batch(statements) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const {sql,args} of statements) db.prepare(sql).run(...args);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
     exec: sql => db.exec(sql)
   };
 }
@@ -178,18 +205,50 @@ async function json(req) {
   } catch {}
   throw new HttpError(400, 'Invalid request data.');
 }
-async function upload(user, file) {
+function pdfUpload(file) {
   check(file && typeof file.name === 'string' && typeof file.data === 'string', 400, 'Select a PDF.');
   const data = Buffer.from(file.data, 'base64');
   check(data.length <= uploadLimitMb * 1024 * 1024 && data.subarray(0, 5).toString() === '%PDF-',
     400, `Upload a PDF up to ${uploadLimitMb} MB.`);
-  return (await run('INSERT INTO files(owner,name,data) VALUES(?,?,?)', user.id, file.name.slice(0, 120), data)).lastInsertRowid;
+  return [file.name.slice(0,120),data];
+}
+const insertFile = 'INSERT INTO files(owner,name,data) VALUES(?,?,?)';
+async function upload(user, file) {
+  return (await run(insertFile, user.id, ...pdfUpload(file))).lastInsertRowid;
 }
 function isoDate() {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Kolkata', year:'numeric', month:'2-digit', day:'2-digit' });
   return parts.format(new Date());
 }
-const userFields = 'id,name,email,role,phone,qualifications,skills,experience,company,about,verification,cv,document';
+const userFields = `u.id,u.name,u.email,u.role,u.phone,u.qualifications,u.skills,u.experience,
+  u.company,u.about,u.verification,u.cv,u.document`;
+const verificationFields = `identity.document_type AS identity_type,
+  identity.file_id AS identity_document, licence.file_id AS trade_license`;
+const verificationJoins = `LEFT JOIN recruiter_documents identity ON identity.recruiter=u.id AND identity.slot='identity'
+  LEFT JOIN recruiter_documents licence ON licence.recruiter=u.id AND licence.slot='trade-license'`;
+const selectUser = `SELECT ${userFields},${verificationFields} FROM users u ${verificationJoins}`;
+const documentCount = '(SELECT COUNT(*) FROM recruiter_documents WHERE recruiter=users.id)';
+const reviewStatus = `CASE WHEN ${documentCount}=2 THEN 'pending' ELSE 'unsubmitted' END`;
+
+async function submitRecruiterDocument(user, slot, body) {
+  check(user.company && user.about,409,'Save your company details first.');
+  const identity = slot === 'identity';
+  const type = identity ? body.type : null;
+  if (identity) {
+    check(['passport','emirates_id'].includes(type),400,'Choose passport or Emirates ID.');
+  } else {
+    check(user.identity_document,409,'Upload a passport or Emirates ID first.');
+  }
+  const [,data] = pdfUpload(body.file);
+  const filename = identity ? (type === 'passport' ? 'passport.pdf' : 'emirates-id.pdf') : 'trade-licence.pdf';
+  await database.batch([
+    { sql:insertFile, args:[user.id,filename,data] },
+    { sql:`INSERT INTO recruiter_documents(recruiter,slot,document_type,file_id) VALUES(?,?,?,last_insert_rowid())
+      ON CONFLICT(recruiter,slot) DO UPDATE SET document_type=excluded.document_type,file_id=excluded.file_id`,
+      args:[user.id,slot,type] },
+    { sql:`UPDATE users SET verification=${reviewStatus} WHERE id=?`, args:[user.id] }
+  ]);
+}
 const jobSelect = `SELECT j.*, (u.verification='approved' OR u.role='admin') AS verified
   FROM jobs j JOIN users u ON u.id=j.owner`;
 const visible = "j.status='live' AND j.expires>=? AND u.active=1 AND (u.verification='approved' OR u.role='admin')";
@@ -228,8 +287,8 @@ function jobInput(body) {
 async function route(req, res, path) {
   const method = req.method;
   const token = req.headers.cookie?.match(/(?:^|; )(?:(?:__Host-)?tk)=([a-f0-9]{64})(?:;|$)/)?.[1];
-  const user = token && await get(`SELECT ${userFields.split(',').map(key => 'u.'+key).join(',')}
-    FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=? AND s.expires>? AND u.active=1`, hash(token), Date.now());
+  const user = token && await get(`${selectUser}
+    JOIN sessions s ON s.user=u.id WHERE s.token=? AND s.expires>? AND u.active=1`, hash(token), Date.now());
   function allow(...roles) {
     check(user,401,'Log in to continue.');
     check(roles.includes(user.role),403,'This action is unavailable for your account.');
@@ -272,7 +331,7 @@ async function route(req, res, path) {
     const fresh = randomBytes(32).toString('hex');
     await run('INSERT INTO sessions VALUES(?,?,?)',hash(fresh),id,Date.now()+604800000);
     cookie(res,fresh,604800);
-    return { user: await get(`SELECT ${userFields} FROM users WHERE id=?`,id) };
+    return { user: await get(`${selectUser} WHERE u.id=?`,id) };
   }
   if (method === 'POST' && path === '/api/logout') {
     if (token) await run('DELETE FROM sessions WHERE token=?',hash(token));
@@ -290,13 +349,18 @@ async function route(req, res, path) {
     } else {
       const company = field(body,'company',100);
       const about = field(body,'about',2000);
-      check(body.file || user.document,400,'Upload a company verification PDF.');
-      const changed = Boolean(body.file || company !== user.company || about !== user.about);
-      const document = body.file ? await upload(user,body.file) : user.document;
-      const verification = changed || user.verification === 'rejected' ? 'pending' : user.verification;
-      await run('UPDATE users SET name=?,company=?,about=?,document=?,verification=? WHERE id=?',name,company,about,document,verification,user.id);
+      check(!body.file,400,'Upload identity and trade licence PDFs in their separate verification sections.');
+      await run(`UPDATE users SET name=?,company=?,about=?,verification=
+        CASE WHEN name<>? OR company<>? OR about<>? THEN ${reviewStatus} ELSE verification END WHERE id=?`,
+      name,company,about,name,company,about,user.id);
     }
-    return { user: await get(`SELECT ${userFields} FROM users WHERE id=?`,user.id) };
+    return { user: await get(`${selectUser} WHERE u.id=?`,user.id) };
+  }
+  const documentPath = path.match(/^\/api\/recruiter\/verification\/(identity|trade-license)$/);
+  if (method === 'POST' && documentPath) {
+    allow('recruiter');
+    await submitRecruiterDocument(user,documentPath[1],await json(req));
+    return { user: await get(`${selectUser} WHERE u.id=?`,user.id) };
   }
   if (method === 'GET' && path === '/api/dashboard') {
     allow('seeker','recruiter','admin');
@@ -308,7 +372,8 @@ async function route(req, res, path) {
         FROM applications a JOIN jobs j ON a.job=j.id JOIN users u ON a.seeker=u.id WHERE j.owner=? ORDER BY a.id DESC`,user.id)
     };
     return {
-      users: await all("SELECT id,name,email,role,company,about,verification,document,active FROM users WHERE role!='admin' ORDER BY id DESC"),
+      users: await all(`SELECT u.id,u.name,u.email,u.role,u.company,u.about,u.verification,u.document,u.active,${verificationFields}
+        FROM users u ${verificationJoins} WHERE u.role!='admin' ORDER BY u.id DESC`),
       jobs: await all(`${jobSelect} ORDER BY j.id DESC`),
       applications: (await get('SELECT COUNT(*) AS total FROM applications')).total,
       live: (await get(`SELECT COUNT(*) AS total FROM jobs j JOIN users u ON u.id=j.owner WHERE ${visible}`,isoDate())).total
@@ -362,12 +427,22 @@ async function route(req, res, path) {
   match = path.match(/^\/api\/users\/(\d+)$/);
   if (method === 'POST' && match) {
     allow('admin');
-    const account = await get("SELECT * FROM users WHERE id=? AND role!='admin'",Number(match[1]));
+    const account = await get(`${selectUser} WHERE u.id=? AND u.role!='admin'`,Number(match[1]));
     check(account,404,'Account not found.');
-    const { action } = await json(req);
+    const { action,identityDocument,tradeLicense } = await json(req);
     if (['approve','reject'].includes(action)) {
-      check(account.role === 'recruiter' && account.document,400,'The recruiter must submit verification documents.');
-      await run('UPDATE users SET verification=? WHERE id=?',action === 'approve' ? 'approved' : 'rejected',account.id);
+      const complete = Boolean(account.identity_document && account.trade_license);
+      check(account.role === 'recruiter' && (complete || (action === 'reject' && account.document)),
+        400,'The recruiter must submit a passport or Emirates ID and a trade licence.');
+      if (complete) {
+        check(identityDocument === account.identity_document && tradeLicense === account.trade_license,
+          409,'The documents changed. Reload the dashboard and review the latest uploads.');
+      }
+      const updated = await run(`UPDATE users SET verification=? WHERE id=?
+        AND (SELECT file_id FROM recruiter_documents WHERE recruiter=users.id AND slot='identity') IS ?
+        AND (SELECT file_id FROM recruiter_documents WHERE recruiter=users.id AND slot='trade-license') IS ?`,
+      action === 'approve' ? 'approved' : 'rejected',account.id,account.identity_document,account.trade_license);
+      check(updated.changes,409,'The documents changed. Reload the dashboard and review the latest uploads.');
     } else {
       check(['disable','enable'].includes(action),400,'Invalid action.');
       await run('UPDATE users SET active=? WHERE id=?',action === 'enable' ? 1 : 0,account.id);
@@ -389,16 +464,20 @@ async function route(req, res, path) {
   match = path.match(/^\/api\/files\/(\d+)$/);
   if (method === 'GET' && match) {
     allow('seeker','recruiter','admin');
-    const file = await get('SELECT id,owner,name FROM files WHERE id=?',Number(match[1]));
-    const applicant = file && user.role === 'recruiter' && await get(
-      'SELECT a.id FROM applications a JOIN jobs j ON a.job=j.id WHERE a.cv=? AND j.owner=?',file.id,user.id);
-    const verification = file && user.role === 'admin' && await get('SELECT id FROM users WHERE document=?',file.id);
-    check(file && (file.owner === user.id || verification || applicant),404,'File not found.');
-    const stored = await get('SELECT data FROM files WHERE id=?',file.id);
-    check(stored,404,'File not found.');
+    const file = await get(`SELECT f.name,f.data FROM files f WHERE f.id=? AND (
+      f.owner=?
+      OR (?='recruiter' AND EXISTS(
+        SELECT 1 FROM applications a JOIN jobs j ON a.job=j.id WHERE a.cv=f.id AND j.owner=?
+      ))
+      OR (?='admin' AND (
+        EXISTS(SELECT 1 FROM users WHERE document=f.id)
+        OR EXISTS(SELECT 1 FROM recruiter_documents WHERE file_id=f.id)
+      ))
+    )`,Number(match[1]),user.id,user.role,user.id,user.role);
+    check(file,404,'File not found.');
     const encodedName = encodeURIComponent(file.name.toWellFormed()).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16));
     res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename*=UTF-8''${encodedName}`});
-    res.end(Buffer.from(stored.data));
+    res.end(Buffer.from(file.data));
     return;
   }
   throw new HttpError(404,'Page not found.');
