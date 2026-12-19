@@ -255,7 +255,9 @@ const visible = "j.status='live' AND j.expires>=? AND u.active=1 AND (u.verifica
 const publicFiles = new Map([
   ['/', ['index.html','text/html; charset=utf-8']], ['/app.js',['app.js','text/javascript; charset=utf-8']],
   ['/style.css',['style.css','text/css; charset=utf-8']],
-  ['/dubai.webp',['dubai.webp','image/webp']], ['/mark.svg',['mark.svg','image/svg+xml']]
+  ['/dubai.webp',['dubai.webp','image/webp']],
+  ['/jobzzoo-logo.png',['jobzzoo-logo.png','image/png']],
+  ['/jobzzoo-icon.png',['jobzzoo-icon.png','image/png']], ['/favicon.ico',['favicon.ico','image/x-icon']]
 ]);
 async function authLimit(req) {
   const now = Date.now();
@@ -512,4 +514,4 @@ createServer(async (req,res) => {
       res.end(JSON.stringify({ error: error.status ? error.message : 'Something went wrong. Please try again.' }));
     }
   }
-}).listen(port,host,()=>console.log(`Thanveer Kannur Jobs is running at http://${host}:${port}${demo ? ' (demo)' : ''}`));
+}).listen(port,host,()=>console.log(`jobzzoo is running at http://${host}:${port}${demo ? ' (demo)' : ''}`));

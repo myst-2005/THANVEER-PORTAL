@@ -164,8 +164,8 @@ function auth(mode,role=loginRole) {
   const admin = mode==='admin-login';
   const job = !admin && state.jobs.find(item=>item.id===pendingJob);
   const introduction = job ? (register?'Create a job seeker account to continue your application.':'Log in as a job seeker to continue your application.')
-    : register?'Choose how you’ll use the Thanveer Kannur Jobs portal.'
-    : admin?'Sign in to review employers, vacancies and accounts.':'Access your Thanveer Kannur Jobs account.';
+    : register?'Choose how you’ll use jobzzoo.'
+    : admin?'Sign in to review employers, vacancies and accounts.':'Access your jobzzoo account.';
   let roleField = '';
   if (register) roleField = job ? '<input type="hidden" name="role" value="Job seeker">' : select('Account type','role',['Job seeker','Recruiter'],role);
   openDialog(register?'Create your account':admin?'Admin sign-in':'Log in',`

@@ -1,4 +1,4 @@
-# Thanveer Kannur Jobs
+# jobzzoo
 
 A mobile-friendly recruitment portal focused on Dubai, the GCC and Kerala. Recruiters can post vacancies in any location. Local mode uses Node.js 24 and SQLite. The Vercel deployment uses Turso for persistent storage.
 
