@@ -43,4 +43,4 @@ You can also deploy with `vercel deploy --prod` using a signed-in Vercel CLI. Th
 
 The public footer links to `/terms`, `/privacy`, and `/safety`. New accounts acknowledge the current terms at registration, and recruiters acknowledge the privacy notice before uploading verification documents. Update the policy version in `policies.mjs` when changing these notices.
 
-Confirm the legal operator and its jurisdiction before treating these notices as final. Review the applicable recruitment and privacy requirements, verify hosting and database locations, and document who handles reports, data requests, retention, and deletion.
+The published operator is Mohammed Nazil K, Kerala, India. Review the applicable recruitment and privacy requirements, verify hosting and database locations, and document who handles reports, data requests, retention, and deletion.

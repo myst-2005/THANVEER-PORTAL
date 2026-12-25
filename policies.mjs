@@ -1,10 +1,11 @@
-export const policyVersion = '1';
+export const policyVersion = '2';
+const operator = 'Mohammed Nazil K, Kerala, India';
 const contact = 'muhammednazilmyst@gmail.com';
 const contactLink = `<a href="mailto:${contact}">${contact}</a>`;
 
 const pages = {
   '/terms': ['Terms and Conditions', `
-    <p>These terms apply to jobzzoo, a website for publishing vacancies and forwarding applications to the employers that posted them.</p>
+    <p>jobzzoo is operated by ${operator}. The service is limited to listing jobs and forwarding applications to the employers that posted them.</p>
     <h2>Using jobzzoo</h2>
     <p>You must be at least 18 to create an account. Use accurate information, keep your password private, and only upload documents you are authorised to share. You can browse vacancies without signing in.</p>
     <h2>Job seekers</h2>
@@ -17,6 +18,7 @@ const pages = {
     <p>Material updates will be identified by a new version of these terms. These terms do not limit any rights that cannot be waived under applicable law.</p>
   `],
   '/privacy': ['Privacy Notice', `
+    <p>jobzzoo is operated by ${operator}. It lists jobs and forwards applications to the employers that posted them. Applicants pay no fee to apply.</p>
     <p>This notice describes the information jobzzoo handles when you browse, register, post a job, or apply.</p>
     <h2>Information collected and why</h2>
     <ul>
