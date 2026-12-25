@@ -14,6 +14,17 @@ const host = process.env.HOST || (hosted ? '0.0.0.0' : '127.0.0.1');
 const secure = hosted || process.env.SECURE_COOKIES === '1';
 const uploadLimitMb = hosted ? 3 : 5;
 const root = dirname(fileURLToPath(import.meta.url));
+const adsenseVerification = `  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8865524429797261"
+     crossorigin="anonymous"></script>
+  <meta name="google-adsense-account" content="ca-pub-8865524429797261">
+`;
+
+function publicPageHtml(req, html) {
+  const requestHost = hosted ? req.headers['x-forwarded-host'] || req.headers.host : req.headers.host;
+  if (!/^(?:www\.)?jobzoo\.com(?::\d+)?$/i.test(requestHost ?? '')) return html;
+  return html.replace('</head>', adsenseVerification + '</head>');
+}
+
 const schema = `
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL,
@@ -522,7 +533,7 @@ createServer(async (req,res) => {
       const policy = policyPage(path);
       if (policy) {
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-        return res.end(policy);
+        return res.end(publicPageHtml(req,policy));
       }
     }
     const file = publicFiles.get(path);
@@ -532,7 +543,7 @@ createServer(async (req,res) => {
       try { content = readFileSync(resolve(root,'public',file[0])); }
       catch { throw new HttpError(404,'Asset not found.'); }
       res.writeHead(200,{'Content-Type':file[1]});
-      return res.end(content);
+      return res.end(path === '/' ? publicPageHtml(req,content.toString('utf8')) : content);
     }
     res.setHeader('Cache-Control','no-store');
     const response = await route(req,res,path);
