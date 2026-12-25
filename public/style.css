@@ -165,6 +165,15 @@ h2 { font-size: clamp(24px,3vw,34px); line-height: 1.18; font-weight: 800; lette
 .verification-step { margin-top: 20px; padding-top: 17px; border-top: 1px solid var(--line); }
 .verification-step h3 { font-size: 16px; }
 .verification-step > .button { margin-block: 8px 12px; }
+.form .policy-check { display: flex; align-items: flex-start; gap: 8px; font-size: .92rem; }
+.form .policy-check input { appearance: auto; width: 1rem; min-height: 0; height: 1rem; margin: .2em 0 0; flex: none; accent-color: var(--accent); }
+.policy-check a, .policy-page a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.policy-header { display: flex; justify-content: space-between; align-items: center; min-height: 68px; gap: 12px; }
+.policy-page { max-width: 720px; margin: 0 auto; padding: clamp(28px, 6vw, 68px) 0; font-size: 1rem; }
+.policy-page h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); line-height: 1.12; letter-spacing: -.04em; }
+.policy-page h2 { margin: 1.55em 0 .35em; font-size: 1.3rem; letter-spacing: -.02em; }
+.policy-page li + li { margin-top: .5em; }
+.policy-version { color: var(--muted); margin: .65em 0 1.4em; }
 .dash-list { display: grid; gap: 7px; }
 .row-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; overflow-wrap: anywhere; }
 .row-card h3 { font-size: 16px; line-height: 1.3; }

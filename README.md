@@ -6,7 +6,7 @@ A mobile-friendly recruitment portal focused on Dubai, the GCC and Kerala. Recru
 
 Double-click **Start Demo.cmd** on Windows or run `npm run demo` from this folder. Open [the local portal](http://127.0.0.1:3000).
 
-Use **Admin sign-in** in the footer with email `admin@example.test` and password `ThanveerDemo2026!` to explore the admin dashboard. Use **Create an account** from the login dialog to make a job seeker account, or **Post a job** to register as a recruiter. Demo vacancies in the GCC and Kerala are fictional. The demo database is stored in `data/demo.sqlite` by default.
+Open `/admin` directly and use email `admin@example.test` and password `ThanveerDemo2026!` to explore the admin dashboard. Use **Create an account** from the login dialog to make a job seeker account, or **Post a job** to register as a recruiter. Demo vacancies in the GCC and Kerala are fictional. The demo database is stored in `data/demo.sqlite` by default.
 
 The ready-to-use job seeker account is `demo.seeker@example.test` with password `ThanveerSeeker2026!`. Sign in through **Log in** and add a sample PDF CV in **My profile** to try submitting an application.
 
@@ -38,3 +38,9 @@ You can also deploy with `vercel deploy --prod` using a signed-in Vercel CLI. Th
 3. The verified recruiter submits a vacancy. The admin publishes it from **Job postings**. Admins can also enter and publish a vacancy directly.
 4. A job seeker uploads a PDF CV under **My profile**, applies to a vacancy, and sees its status under **My applications**.
 5. The recruiter downloads submitted CVs and updates application status from **Applicants**. Editing a recruiter vacancy returns it to review. Vacancies disappear from public search after their closing date or when closed.
+
+## Policies and operator review
+
+The public footer links to `/terms`, `/privacy`, and `/safety`. New accounts acknowledge the current terms at registration, and recruiters acknowledge the privacy notice before uploading verification documents. Update the policy version in `policies.mjs` when changing these notices.
+
+Confirm the legal operator and its jurisdiction before treating these notices as final. Review the applicable recruitment and privacy requirements, verify hosting and database locations, and document who handles reports, data requests, retention, and deletion.

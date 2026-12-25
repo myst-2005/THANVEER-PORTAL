@@ -26,7 +26,8 @@ const keralaLocations = /\b(?:kerala|kannur|thalassery|taliparamba|mattannur|pay
 const uaeLocations = /\b(?:uae|united arab emirates|dubai|abu dhabi|sharjah|ajman|ras al khaimah|fujairah|umm al quwain)\b/i;
 const statuses = ['Submitted','In review','Shortlisted','Rejected','Hired'];
 const roleName = { seeker:'Job seeker', recruiter:'Recruiter', admin:'Admin' };
-const state = { user:null, jobs:[], demo:false, query:'', location:'', category:'', data:{}, tab:'', jobError:'', jobsLoading:true, resumeJob:null, uploadLimitMb:5 };
+const state = { user:null, jobs:[], demo:false, query:'', location:'', category:'', data:{}, tab:'', jobError:'', jobsLoading:true, resumeJob:null, uploadLimitMb:5, policyVersion:'' };
+const adminPage = location.pathname==='/admin';
 const dialog = $('#dialog');
 let toastTimer;
 
@@ -68,9 +69,12 @@ function locationMatches(location, filter) {
 }
 
 function renderHeader() {
-  $('#header-actions').innerHTML = state.user
+  $('#header-actions').innerHTML = adminPage
+    ? state.user ? button('Log out','logout','','ghost') : button('Admin sign-in','admin-login','','primary')
+    : state.user
     ? button('Dashboard','dashboard','','secondary')+button('Log out','logout','','ghost')
     : button('Log in','login','','ghost')+button(icon('plus')+' Post a job','employers','','primary');
+  $('.main-nav').hidden = adminPage;
   $('.main-nav a').classList.toggle('active',location.hash!=='#dashboard');
 }
 function jobCard(job) {
@@ -156,6 +160,9 @@ function select(label,key,values,selected) {
 const fileField = (label,required=false) => `<label>${label}<input type="file" name="file" accept=".pdf,application/pdf"${required?' required':''}><small>PDF, up to ${state.uploadLimitMb} MB</small></label>`;
 const errorMarkup = '<p class="error" role="alert"></p>';
 const submit = label => `<button class="button primary" type="submit">${label}</button>`;
+const acknowledgment = (name,copy) => `<label class="policy-check">
+  <input type="checkbox" name="${name}" value="${escape(state.policyVersion)}" required><span>${copy}</span></label>`;
+const privacyLink = '<a href="/privacy" target="_blank" rel="noopener">Privacy Notice</a>';
 let pendingJob = null;
 let loginRole = 'Job seeker';
 function auth(mode,role=loginRole) {
@@ -178,9 +185,11 @@ function auth(mode,role=loginRole) {
       ${input('Email address','email','','email','required maxlength="254" autocomplete="email"')}
       ${input('Password','password','','password',register?'required minlength="12" maxlength="128" autocomplete="new-password"':'required maxlength="128" autocomplete="current-password"')}
       ${register?'<label><small>Use at least 12 characters.</small></label>':''}
+      ${register?acknowledgment('termsVersion',
+        `I am at least 18, agree to the <a href="/terms" target="_blank" rel="noopener">Terms and Conditions</a>, and have read the ${privacyLink}.`):''}
       ${errorMarkup}${submit(register?'Create account':job?'Log in and continue':'Log in')}
     </form>${admin?'':`<div class="dialog-switch">${register?'Already have an account?':'New to the portal?'}
-    <button class="text-button" data-action="${register?'login':'register'}">${register?'Log in':'Create an account'}</button>${register||job?'':' · <button class="text-button" data-action="admin-login">Admin sign-in</button>'}</div>`}
+    <button class="text-button" data-action="${register?'login':'register'}">${register?'Log in':'Create an account'}</button></div>`}
     ${job?'<button class="text-button" data-action="close-dialog">Back to vacancy</button>':''}`);
 }
 function employerEntry() {
@@ -205,6 +214,7 @@ function details(job) {
     <div class="details"><h3>About the role</h3><p>${escape(job.description)}</p></div>
     <div class="details"><h3>Requirements</h3><p>${escape(job.requirements)}</p></div>
     <div class="details"><h3>Apply by</h3><p>${prettyDate(job.expires)}</p></div>
+    <p class="dialog-text"><a class="text-button" href="/safety" target="_blank" rel="noopener">Report this listing</a></p>
     ${state.user && state.user.role!=='seeker'?'':button('Apply now','apply',job.id,'primary')}`);
 }
 function dismissDialog() {
@@ -220,11 +230,19 @@ function goDashboard() {
 let routeVersion = 0;
 async function renderRoute() {
   const version = ++routeVersion;
-  const dashboard = location.hash==='#dashboard' && Boolean(state.user);
-  $('#home').hidden = dashboard;
+  const dashboard = adminPage ? state.user?.role==='admin' : location.hash==='#dashboard' && Boolean(state.user);
+  $('#home').hidden = adminPage || dashboard;
   $('#dashboard').hidden = !dashboard;
   renderHeader();
   if (!dashboard) {
+    if (adminPage) {
+      if (state.user) {
+        openDialog('Admin sign-in',`<p class="dialog-text">Sign out of your current account to continue.</p>${button('Log out','logout','','primary')}`);
+      } else {
+        auth('admin-login');
+      }
+      return;
+    }
     if (location.hash==='#home') window.scrollTo({top:0});
     return;
   }
@@ -268,6 +286,7 @@ function employerVerification(user) {
           ${Object.entries(identityTypes).map(([type,label])=>`<option value="${type}"${user.identity_type===type?' selected':''}>${label}</option>`).join('')}
         </select></label>
         ${fileField('Identity document',true)}
+        ${acknowledgment('privacyVersion',`I have read the ${privacyLink} and am authorised to submit this document for verification.`)}
         ${errorMarkup}${submit(user.identity_document?'Replace identity document':'Upload identity document')}
       </form>`:'<p>Save your company details to start verification.</p>'}
     </section>
@@ -276,6 +295,7 @@ function employerVerification(user) {
       ${user.trade_license?download(user.trade_license,'Download trade licence'):''}
       ${user.identity_document?`<form class="form" data-form="verification-licence">
         ${fileField('Trade licence',true)}
+        ${acknowledgment('privacyVersion',`I have read the ${privacyLink} and am authorised to submit this document for verification.`)}
         ${errorMarkup}${submit(user.trade_license?'Replace trade licence':'Upload trade licence')}
       </form>`:'<p>Upload your identity document to unlock this step.</p>'}
     </section>
@@ -504,11 +524,7 @@ document.addEventListener('click',async event=>{
   try {
     switch (action) {
       case 'login': auth('login'); break;
-      case 'admin-login':
-        if (state.user?.role==='admin') goDashboard();
-        else if (state.user) openDialog('Admin sign-in',`<p class="dialog-text">Log out of your current account to sign in as an admin.</p>${button('Log out','logout','','primary')}`);
-        else auth('admin-login');
-        break;
+      case 'admin-login': if (adminPage && !state.user) auth('admin-login'); break;
       case 'register': auth('register'); break;
       case 'recruiter-register': auth('register','Recruiter'); break;
       case 'employers': employerEntry(); break;
@@ -535,7 +551,7 @@ document.addEventListener('click',async event=>{
         state.user = null; state.data = {}; state.tab = ''; state.resumeJob = null; pendingJob = null;
         if (dialog.open) dialog.close();
         $('#dashboard').replaceChildren();
-        location.hash = 'home';
+        if (!adminPage) location.hash = 'home';
         renderRoute();
         notify('You’re logged out.');
         break;
@@ -572,11 +588,13 @@ $('#sort').addEventListener('change',renderHome);
 window.addEventListener('hashchange',renderRoute);
 renderHeader();
 renderHome();
+if (adminPage) $('#home').hidden = true;
 const sessionTask = api('/session').then(session=>{
   state.demo = session.demo;
   state.uploadLimitMb = session.uploadLimitMb ?? 5;
+  state.policyVersion = session.policyVersion;
   state.user = session.user;
   renderHome();
   return renderRoute();
 }).catch(error=>notify(error.message));
-await Promise.all([sessionTask,loadJobs()]);
+await Promise.all([sessionTask,adminPage ? null : loadJobs()]);

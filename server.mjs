@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { policyPage, policyVersion } from './policies.mjs';
 
 const hosted = process.env.VERCEL === '1';
 const demo = !hosted && !process.env.TURSO_DATABASE_URL && process.argv.includes('--demo');
@@ -23,6 +24,13 @@ const schema = `
   );
   CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS policy_acknowledgments (
+    user INTEGER NOT NULL REFERENCES users(id),
+    policy TEXT NOT NULL,
+    version TEXT NOT NULL,
+    accepted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user, policy, version)
   );
   CREATE TABLE IF NOT EXISTS files (
     id INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL, data BLOB NOT NULL
@@ -73,7 +81,11 @@ async function connectDatabase() {
     await client.executeMultiple(schema);
     return {
       all: async (sql, ...args) => (await client.execute({sql,args})).rows,
-      batch: statements => client.batch(statements, 'write'),
+      async batch(statements) {
+        return (await client.batch(statements, 'write')).map(result => ({
+          changes:result.rowsAffected, lastInsertRowid:Number(result.lastInsertRowid)
+        }));
+      },
       run: async (sql, ...args) => {
         const result = await client.execute({sql,args});
         return { changes:result.rowsAffected, lastInsertRowid:Number(result.lastInsertRowid) };
@@ -90,8 +102,9 @@ async function connectDatabase() {
     batch(statements) {
       db.exec('BEGIN IMMEDIATE');
       try {
-        for (const {sql,args} of statements) db.prepare(sql).run(...args);
+        const results = statements.map(({sql,args})=>db.prepare(sql).run(...args));
         db.exec('COMMIT');
+        return results;
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;
@@ -246,7 +259,9 @@ async function submitRecruiterDocument(user, slot, body) {
     { sql:`INSERT INTO recruiter_documents(recruiter,slot,document_type,file_id) VALUES(?,?,?,last_insert_rowid())
       ON CONFLICT(recruiter,slot) DO UPDATE SET document_type=excluded.document_type,file_id=excluded.file_id`,
       args:[user.id,slot,type] },
-    { sql:`UPDATE users SET verification=${reviewStatus} WHERE id=?`, args:[user.id] }
+    { sql:`UPDATE users SET verification=${reviewStatus} WHERE id=?`, args:[user.id] },
+    { sql:'INSERT OR IGNORE INTO policy_acknowledgments(user,policy,version) VALUES(?,?,?)',
+      args:[user.id,'verification-notice',policyVersion] }
   ]);
 }
 const jobSelect = `SELECT j.*, (u.verification='approved' OR u.role='admin') AS verified
@@ -254,6 +269,7 @@ const jobSelect = `SELECT j.*, (u.verification='approved' OR u.role='admin') AS 
 const visible = "j.status='live' AND j.expires>=? AND u.active=1 AND (u.verification='approved' OR u.role='admin')";
 const publicFiles = new Map([
   ['/', ['index.html','text/html; charset=utf-8']], ['/app.js',['app.js','text/javascript; charset=utf-8']],
+  ['/admin',['index.html','text/html; charset=utf-8']],
   ['/style.css',['style.css','text/css; charset=utf-8']],
   ['/dubai.webp',['dubai.webp','image/webp']],
   ['/jobzzoo-logo.png',['jobzzoo-logo.png','image/png']],
@@ -300,7 +316,7 @@ async function route(req, res, path) {
     const allowedOrigin = process.env.APP_ORIGIN || (hosted ? `https://${requestHost}` : secure ? '' : `http://${requestHost}`);
     check(req.headers.origin && req.headers.origin === allowedOrigin,403,'Request origin was rejected.');
   }
-  if (method === 'GET' && path === '/api/session') return { user: user || null, demo, uploadLimitMb };
+  if (method === 'GET' && path === '/api/session') return { user: user || null, demo, uploadLimitMb, policyVersion };
   if (method === 'GET' && path === '/api/jobs') {
     return all(`${jobSelect} WHERE ${visible} ORDER BY j.created DESC,j.id DESC`, isoDate());
   }
@@ -314,16 +330,22 @@ async function route(req, res, path) {
     if (path === '/api/register') {
       const name = field(body,'name',100);
       check(['seeker','recruiter'].includes(body.role) && password.length >= 12,400,'Choose an account type and use at least 12 password characters.');
+      check(body.termsVersion===policyVersion,400,'Review and accept the current Terms and Conditions before creating an account.');
       check(email !== ADMIN_EMAIL,409,'An account already uses that email.');
       const encoded = await passwordHash(password);
-      const result = await run('INSERT OR IGNORE INTO users(name,email,password,role) VALUES(?,?,?,?)',name,email,encoded,body.role);
+      const [result] = await database.batch([
+        { sql:'INSERT OR IGNORE INTO users(name,email,password,role) VALUES(?,?,?,?)',args:[name,email,encoded,body.role] },
+        { sql:"INSERT INTO policy_acknowledgments(user,policy,version) SELECT last_insert_rowid(),'terms',? WHERE changes()=1",
+          args:[policyVersion] }
+      ]);
       check(result.changes,409,'An account already uses that email.');
       id = result.lastInsertRowid;
     } else {
       const account = await get('SELECT id,password,active,role FROM users WHERE email=?',email);
       const stored = account?.password || '00000000000000000000000000000000:'+'0'.repeat(128);
       const encoded = await passwordHash(password, stored.split(':')[0]);
-      check(compare(encoded, stored) && account?.active && (!body.adminOnly || account.role==='admin'),
+      const adminSignIn = body.adminOnly === true;
+      check(compare(encoded, stored) && account?.active && adminSignIn === (account.role==='admin'),
         401,'Email or password is incorrect.');
       id = account.id;
     }
@@ -361,7 +383,9 @@ async function route(req, res, path) {
   const documentPath = path.match(/^\/api\/recruiter\/verification\/(identity|trade-license)$/);
   if (method === 'POST' && documentPath) {
     allow('recruiter');
-    await submitRecruiterDocument(user,documentPath[1],await json(req));
+    const body = await json(req);
+    check(body.privacyVersion===policyVersion,400,'Read and acknowledge the Privacy Notice before uploading verification documents.');
+    await submitRecruiterDocument(user,documentPath[1],body);
     return { user: await get(`${selectUser} WHERE u.id=?`,user.id) };
   }
   if (method === 'GET' && path === '/api/dashboard') {
@@ -478,7 +502,8 @@ async function route(req, res, path) {
     )`,Number(match[1]),user.id,user.role,user.id,user.role);
     check(file,404,'File not found.');
     const encodedName = encodeURIComponent(file.name.toWellFormed()).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16));
-    res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename*=UTF-8''${encodedName}`});
+    res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename*=UTF-8''${encodedName}`,
+      'Content-Security-Policy':'sandbox','Cross-Origin-Resource-Policy':'same-origin'});
     res.end(Buffer.from(file.data));
     return;
   }
@@ -493,8 +518,16 @@ createServer(async (req,res) => {
   if (secure) res.setHeader('Strict-Transport-Security','max-age=31536000');
   try {
     const path = new URL(req.url,'http://localhost').pathname;
+    if (req.method === 'GET') {
+      const policy = policyPage(path);
+      if (policy) {
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+        return res.end(policy);
+      }
+    }
     const file = publicFiles.get(path);
     if (file && req.method === 'GET') {
+      if (path === '/admin') res.setHeader('X-Robots-Tag','noindex');
       let content;
       try { content = readFileSync(resolve(root,'public',file[0])); }
       catch { throw new HttpError(404,'Asset not found.'); }
