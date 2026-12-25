@@ -14,10 +14,7 @@ const host = process.env.HOST || (hosted ? '0.0.0.0' : '127.0.0.1');
 const secure = hosted || process.env.SECURE_COOKIES === '1';
 const uploadLimitMb = hosted ? 3 : 5;
 const root = dirname(fileURLToPath(import.meta.url));
-const adsenseVerification = `  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8865524429797261"
-     crossorigin="anonymous"></script>
-  <meta name="google-adsense-account" content="ca-pub-8865524429797261">
-`;
+const adsenseVerification = '  <meta name="google-adsense-account" content="ca-pub-8865524429797261">\n';
 
 function publicPageHtml(req, html) {
   const requestHost = hosted ? req.headers['x-forwarded-host'] || req.headers.host : req.headers.host;
