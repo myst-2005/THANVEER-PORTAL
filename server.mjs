@@ -18,7 +18,7 @@ const adsenseVerification = '  <meta name="google-adsense-account" content="ca-p
 
 function publicPageHtml(req, html) {
   const requestHost = hosted ? req.headers['x-forwarded-host'] || req.headers.host : req.headers.host;
-  if (!/^(?:www\.)?jobzoo\.com(?::\d+)?$/i.test(requestHost ?? '')) return html;
+  if (!/^(?:www\.)?jobzzoo\.com(?::\d+)?$/i.test(requestHost ?? '')) return html;
   return html.replace('</head>', adsenseVerification + '</head>');
 }
 
