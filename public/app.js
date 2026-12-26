@@ -1,4 +1,7 @@
 const $ = selector => document.querySelector(selector);
+const adBoot = $('script[data-feed-ads]');
+let sessionLoaded = false;
+let feedAd;
 const paths = {
   pin:'<path d="M20 10c0 5-8 10-8 10S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
   search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
@@ -124,7 +127,32 @@ function renderHome() {
     else if (filters.length) content = empty('No matching jobs','Try a different keyword, location or category.');
     else content = empty('No open vacancies yet','Check back for new listings from verified employers.');
   }
-  $('#job-grid').innerHTML = content;
+  const grid = $('#job-grid');
+  if (feedAd) {
+    for (const card of [...grid.children]) if (card!==feedAd) card.remove();
+    feedAd.insertAdjacentHTML('beforebegin',content);
+  } else {
+    grid.innerHTML = content;
+  }
+  const eligible = adBoot && sessionLoaded && !state.demo && !state.user && shown.length>=8;
+  if (feedAd) feedAd.hidden = !eligible;
+  else if (eligible) {
+    feedAd = document.createElement('aside');
+    feedAd.className = 'feed-ad';
+    feedAd.setAttribute('aria-label','Advertisements');
+    feedAd.innerHTML = `<span>Advertisements</span>
+      <ins class="adsbygoogle" data-ad-client="ca-pub-8865524429797261"
+        data-ad-slot="6923690789" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
+    grid.append(feedAd);
+    const script = document.createElement('script');
+    script.nonce = adBoot.nonce;
+    script.async = true;
+    script.crossOrigin = 'anonymous';
+    script.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8865524429797261';
+    script.addEventListener('error',()=>{ feedAd.remove(); feedAd = undefined; },{once:true});
+    document.head.append(script);
+    (window.adsbygoogle ||= []).push({});
+  }
 }
 function empty(title,message='',action='') {
   return `<div class="empty"><h3>${escape(title)}</h3><p>${escape(message)}</p>${action}</div>`;
@@ -166,6 +194,13 @@ const privacyLink = '<a href="/privacy" target="_blank" rel="noopener">Privacy N
 let pendingJob = null;
 let loginRole = 'Job seeker';
 function auth(mode,role=loginRole) {
+  if (adBoot) {
+    const query = new URLSearchParams({account:mode});
+    if (role==='Recruiter') query.set('recruiter','1');
+    if (pendingJob) query.set('job',String(pendingJob));
+    location.assign('/?'+query);
+    return;
+  }
   loginRole = role;
   const register = mode==='register';
   const admin = mode==='admin-login';
@@ -594,7 +629,15 @@ const sessionTask = api('/session').then(session=>{
   state.uploadLimitMb = session.uploadLimitMb ?? 5;
   state.policyVersion = session.policyVersion;
   state.user = session.user;
+  sessionLoaded = true;
   renderHome();
   return renderRoute();
 }).catch(error=>notify(error.message));
 await Promise.all([sessionTask,adminPage ? null : loadJobs()]);
+const accountParams = new URLSearchParams(location.search);
+const accountMode = accountParams.get('account');
+if (!adminPage && sessionLoaded && !state.user && ['login','register'].includes(accountMode)) {
+  const job = Number(accountParams.get('job'));
+  if (state.jobs.some(item=>item.id===job)) pendingJob = job;
+  auth(accountMode,accountParams.get('recruiter')==='1'?'Recruiter':'Job seeker');
+}

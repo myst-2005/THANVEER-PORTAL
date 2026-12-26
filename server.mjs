@@ -6,6 +6,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { policyPage, policyVersion } from './policies.mjs';
+import { canEnableFeedAds, enableFeedAds } from './feed-ads.mjs';
 
 const hosted = process.env.VERCEL === '1';
 const demo = !hosted && !process.env.TURSO_DATABASE_URL && process.argv.includes('--demo');
@@ -526,7 +527,8 @@ createServer(async (req,res) => {
   res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   if (secure) res.setHeader('Strict-Transport-Security','max-age=31536000');
   try {
-    const path = new URL(req.url,'http://localhost').pathname;
+    const url = new URL(req.url,'http://localhost');
+    const path = url.pathname;
     if (req.method === 'GET') {
       const policy = policyPage(path);
       if (policy) {
@@ -540,8 +542,16 @@ createServer(async (req,res) => {
       let content;
       try { content = readFileSync(resolve(root,'public',file[0])); }
       catch { throw new HttpError(404,'Asset not found.'); }
+      if (path === '/') {
+        content = publicPageHtml(req,content.toString('utf8'));
+        res.setHeader('Cache-Control','private, no-store');
+        if (canEnableFeedAds(req,url,hosted)) {
+          const live = await all(`SELECT j.id FROM jobs j JOIN users u ON u.id=j.owner WHERE ${visible} LIMIT 8`,isoDate());
+          if (live.length===8) content = enableFeedAds(res,content);
+        }
+      }
       res.writeHead(200,{'Content-Type':file[1]});
-      return res.end(path === '/' ? publicPageHtml(req,content.toString('utf8')) : content);
+      return res.end(content);
     }
     res.setHeader('Cache-Control','no-store');
     const response = await route(req,res,path);

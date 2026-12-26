@@ -108,6 +108,11 @@ h2 { font-size: clamp(24px,3vw,34px); line-height: 1.18; font-weight: 800; lette
 .sort { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .sort select { width: auto; min-height: 39px; padding: 0 9px; color: var(--ink); font-weight: 700; }
 .job-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.feed-ad { grid-column: 1 / -1; order: 1; margin-block: 16px; color: var(--muted); }
+.feed-ad > span { display: block; margin-bottom: 6px; font-size: 12px; text-align: center; }
+.feed-ad > ins { display: block; width: 100%; }
+.feed-ad:has(ins[data-ad-status="unfilled"]) { display: none; }
+.job-grid:has(.feed-ad:not([hidden]):not(:has(ins[data-ad-status="unfilled"]))) .job-card:nth-child(n+6) { order: 2; }
 .job-card { position: relative; display: grid; grid-template-rows: auto auto 1fr auto; gap: 10px; min-width: 0; padding: 15px; border: 1px solid var(--line); border-radius: var(--radius); background: #fdfcff; transition: border-color .17s ease, box-shadow .17s ease; }
 .job-card:hover, .job-card:focus-within { border-color: #cbbaf4; box-shadow: 0 8px 24px #33215a0a; }
 .job-card h3 { line-height: 1.26; overflow-wrap: anywhere; }
