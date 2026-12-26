@@ -31,6 +31,12 @@ Import this repository in Vercel with the repository root as the project directo
 
 You can also deploy with `vercel deploy --prod` using a signed-in Vercel CLI. The production app always uses HTTPS-only cookies and its Turso connection. PDFs are stored in the database and downloaded only through authorized routes. The Vercel upload limit is 3 MB per PDF to leave space for Base64 encoding within the function request limit. Local demo accounts, example listings, and local data files stay out of the production database.
 
+### Password reset emails
+
+Authenticate the sending domain and add a verified sender in Brevo. Set `BREVO_API_KEY` to a [Brevo API key](https://developers.brevo.com/docs/api-key-authentication) and `PASSWORD_RESET_FROM` to the verified sender email (for example, `accounts@jobzzoo.com`). Add the variables to Vercel’s **Production** environment and redeploy.
+
+Job seekers and employers can request a reset email from **Forgot password?**. The link expires after 30 minutes and can be used once. The admin can issue a reset link when a user needs help. A non-demo local instance also requires `APP_ORIGIN` to match its exact public origin before it sends reset emails.
+
 ## Publishing and applications
 
 1. A recruiter saves their company details, uploads either a passport or Emirates ID as a PDF, then uploads the company trade licence as a second PDF.

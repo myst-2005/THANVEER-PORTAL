@@ -29,7 +29,7 @@ const keralaLocations = /\b(?:kerala|kannur|thalassery|taliparamba|mattannur|pay
 const uaeLocations = /\b(?:uae|united arab emirates|dubai|abu dhabi|sharjah|ajman|ras al khaimah|fujairah|umm al quwain)\b/i;
 const statuses = ['Submitted','In review','Shortlisted','Rejected','Hired'];
 const roleName = { seeker:'Job seeker', recruiter:'Recruiter', admin:'Admin' };
-const state = { user:null, jobs:[], demo:false, query:'', location:'', category:'', data:{}, tab:'', jobError:'', jobsLoading:true, resumeJob:null, uploadLimitMb:5, policyVersion:'' };
+const state = { user:null, jobs:[], demo:false, query:'', location:'', category:'', data:{}, tab:'', jobError:'', jobsLoading:true, resumeJob:null, uploadLimitMb:5, policyVersion:'', passwordResetEmailAvailable:false };
 const adminPage = location.pathname==='/admin';
 const dialog = $('#dialog');
 let toastTimer;
@@ -235,6 +235,19 @@ function passwordForm(admin=false) {
     ${input('Confirm new password','confirm','','password','required maxlength="128" autocomplete="new-password"')}
     ${errorMarkup}${submit('Save new password')}
   </form>`);
+}
+const passwordSupport = '<a class="button secondary" href="mailto:muhammednazilmyst@gmail.com?subject=Jobzzoo%20password%20reset">Email support</a>';
+function forgotPassword() {
+  const canEmail = !adminPage && state.passwordResetEmailAvailable;
+  const content = canEmail
+    ? `<p class="dialog-text">Enter the email address you use to sign in.</p>
+      <form class="form" data-form="request-password-reset">
+        ${input('Email address','email','','email','required maxlength="254" autocomplete="email"')}
+        ${errorMarkup}${submit('Email me a reset link')}
+      </form>`
+    : `<p class="dialog-text">${adminPage?'Contact the Jobzzoo site operator to recover admin access.':'Email Jobzzoo support from the email address on your account to request a reset link.'}</p>`;
+  openDialog('Forgot your password?',`${content}<div class="dialog-switch">${passwordSupport}
+    ${button('Back to sign-in',adminPage?'admin-login':'login','','ghost')}</div>`);
 }
 function employerEntry() {
   pendingJob = null;
@@ -499,6 +512,13 @@ document.addEventListener('submit',async event=>{
   submitter.disabled = true;
   const body = Object.fromEntries(new FormData(form));
   try {
+    if (mode==='request-password-reset') {
+      await api('/password-reset/request',{email:body.email});
+      if (form.isConnected) openDialog('Check your email',`
+        <p class="dialog-text">If the address matches a Jobzzoo account, a reset link will arrive by email. Check your spam folder or contact support if it does not arrive.</p>
+        ${passwordSupport}${button('Back to sign-in','login','','ghost')}`);
+      return;
+    }
     if (['password-reset','admin-password'].includes(mode)) {
       if (body.password!==body.confirm) throw new Error('The new passwords do not match.');
       if (mode==='admin-password') {
@@ -609,11 +629,7 @@ document.addEventListener('click',async event=>{
   try {
     switch (action) {
       case 'login': auth('login'); break;
-      case 'forgot-password':
-        openDialog('Forgot your password?',`<p class="dialog-text">${adminPage?'Contact the Jobzzoo site operator to recover admin access.':'Email Jobzzoo support from the email address on your account to request a reset link.'}</p>
-          <a class="button primary" href="mailto:muhammednazilmyst@gmail.com?subject=Jobzzoo%20password%20reset">Email support</a>
-          ${button('Back to sign-in',adminPage?'admin-login':'login','','ghost')}`);
-        break;
+      case 'forgot-password': forgotPassword(); break;
       case 'admin-password': passwordForm(true); break;
       case 'issue-password-reset': {
         const account = state.data.users?.find(user=>user.id===id && user.active);
@@ -691,6 +707,7 @@ const sessionTask = api('/session').then(session=>{
   state.demo = session.demo;
   state.uploadLimitMb = session.uploadLimitMb ?? 5;
   state.policyVersion = session.policyVersion;
+  state.passwordResetEmailAvailable = session.passwordResetEmailAvailable;
   state.user = session.user;
   sessionLoaded = true;
   renderHome();
@@ -703,7 +720,7 @@ if (!adminPage && accountParams.get('recovery')==='1') {
   resetToken = /^#reset=([a-f0-9]{64})$/.exec(location.hash)?.[1] ?? '';
   history.replaceState(null,'',location.pathname+location.search);
   if (resetToken) passwordForm();
-  else openDialog('Reset link unavailable',`<p class="dialog-text">Open the reset link from Jobzzoo support again, or request a new one.</p>${button('Forgot password?','forgot-password','','ghost')}`);
+  else openDialog('Reset link unavailable',`<p class="dialog-text">Open the link from your reset email again, or request a new one.</p>${button('Forgot password?','forgot-password','','ghost')}`);
 } else if (!adminPage && sessionLoaded && !state.user && ['login','register'].includes(accountMode)) {
   const job = Number(accountParams.get('job'));
   if (state.jobs.some(item=>item.id===job)) pendingJob = job;

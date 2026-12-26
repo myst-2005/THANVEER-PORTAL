@@ -5,5 +5,5 @@
   "type": "module",
   "engines": { "node": "24.x" },
   "scripts": { "start": "node server.mjs", "demo": "node server.mjs --demo" },
-  "dependencies": { "@libsql/client": "^0.17.0" }
+  "dependencies": { "@libsql/client": "^0.17.0", "@vercel/functions": "^4.0.8" }
 }

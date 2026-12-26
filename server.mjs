@@ -5,11 +5,14 @@ import { promisify } from 'node:util';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitUntil } from '@vercel/functions';
 import { policyPage, policyVersion } from './policies.mjs';
 import { canEnableFeedAds, enableFeedAds } from './feed-ads.mjs';
+import { resetEmailConfig, sendResetEmail } from './reset-email.mjs';
 
 const hosted = process.env.VERCEL === '1';
 const demo = !hosted && !process.env.TURSO_DATABASE_URL && process.argv.includes('--demo');
+const resetEmail = resetEmailConfig({ hosted, demo });
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || (hosted ? '0.0.0.0' : '127.0.0.1');
 const secure = hosted || process.env.SECURE_COOKIES === '1';
@@ -37,6 +40,10 @@ const schema = `
   CREATE TABLE IF NOT EXISTS password_resets (
     user INTEGER PRIMARY KEY REFERENCES users(id), token TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS password_reset_attempts (
+    scope TEXT PRIMARY KEY, count INTEGER NOT NULL, expires INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS password_reset_attempts_expires ON password_reset_attempts(expires);
   CREATE TABLE IF NOT EXISTS policy_acknowledgments (
     user INTEGER NOT NULL REFERENCES users(id),
     policy TEXT NOT NULL,
@@ -299,6 +306,39 @@ async function authLimit(req) {
   check(attempt,429,'Too many attempts. Try again in ten minutes.');
   return client;
 }
+
+async function passwordResetLimit(req, email) {
+  const ip = (hosted ? req.headers['x-real-ip'] : req.socket.remoteAddress) || 'unknown';
+  const now = Date.now();
+  await run('DELETE FROM password_reset_attempts WHERE expires<=?',now);
+  const take = (scope, value, minutes, limit) => get(
+    `INSERT INTO password_reset_attempts(scope,count,expires) VALUES(?,1,?)
+     ON CONFLICT(scope) DO UPDATE SET count=password_reset_attempts.count+1
+     WHERE password_reset_attempts.count<? RETURNING count`,
+    scope+':'+hash(value),now+minutes*60_000,limit);
+  if (!await take('ip',ip,60,10)) return false;
+  return Boolean(await take('address',email,5,1));
+}
+
+async function deliverPasswordReset(email) {
+  const account = await get("SELECT id,email FROM users WHERE email=? AND active=1 AND role IN ('seeker','recruiter')",email);
+  if (!account) return;
+  const secret = randomBytes(32).toString('hex');
+  const digest = hash(secret);
+  const now = Date.now();
+  // Repeated public requests must leave an existing reset link usable.
+  const issued = await run(`INSERT INTO password_resets(user,token,expires) VALUES(?,?,?)
+    ON CONFLICT(user) DO UPDATE SET token=excluded.token, expires=excluded.expires
+    WHERE password_resets.expires<=?`,account.id,digest,now+30*60_000,now);
+  if (!issued.changes) return;
+
+  const status = await sendResetEmail(resetEmail,account.email,`/?recovery=1#reset=${secret}`);
+  if (status>=200 && status<300) return;
+  if (status>=400 && status<500 && status!==408) {
+    await run('DELETE FROM password_resets WHERE user=? AND token=?',account.id,digest);
+  }
+  console.error('Password reset email delivery returned HTTP '+status+'.');
+}
 function cookie(res, value, age) {
   res.setHeader('Set-Cookie', `${secure ? '__Host-tk' : 'tk'}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? '; Secure' : ''}`);
 }
@@ -329,7 +369,7 @@ async function route(req, res, path) {
     const allowedOrigin = process.env.APP_ORIGIN || (hosted ? `https://${requestHost}` : secure ? '' : `http://${requestHost}`);
     check(req.headers.origin && req.headers.origin === allowedOrigin,403,'Request origin was rejected.');
   }
-  if (method === 'GET' && path === '/api/session') return { user: user || null, demo, uploadLimitMb, policyVersion };
+  if (method === 'GET' && path === '/api/session') return { user: user || null, demo, uploadLimitMb, policyVersion, passwordResetEmailAvailable:Boolean(resetEmail) };
   if (method === 'GET' && path === '/api/jobs') {
     return all(`${jobSelect} WHERE ${visible} ORDER BY j.created DESC,j.id DESC`, isoDate());
   }
@@ -392,6 +432,20 @@ async function route(req, res, path) {
     ]);
     check(updated.changes,409,'Your password changed. Sign in and try again.');
     cookie(res,'',0);
+    return {};
+  }
+  if (method === 'POST' && path === '/api/password-reset/request') {
+    check(resetEmail,503,'Reset emails are unavailable. Please contact Jobzzoo support.');
+    const body = await json(req);
+    const email = field(body,'email',254).toLowerCase();
+    check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),400,'Enter a valid email address.');
+    if (await passwordResetLimit(req,email)) {
+      const delivery = deliverPasswordReset(email).catch(()=>{
+        console.error('Password reset email delivery could not be confirmed.');
+      });
+      if (hosted) waitUntil(delivery);
+    }
+    res.statusCode = 202;
     return {};
   }
   const resetAccount = path.match(/^\/api\/users\/([1-9]\d*)\/password-reset$/);
@@ -611,7 +665,7 @@ createServer(async (req,res) => {
     res.setHeader('Cache-Control','no-store');
     const response = await route(req,res,path);
     if (!res.writableEnded) {
-      res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});
+      res.writeHead(res.statusCode,{'Content-Type':'application/json; charset=utf-8'});
       res.end(JSON.stringify(response));
     }
   } catch (error) {

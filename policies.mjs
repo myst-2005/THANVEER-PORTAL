@@ -30,6 +30,7 @@ const pages = {
     <h2>Who can access the information</h2>
     <p>When you apply, the relevant employer can view your application details and download the CV you submitted. The recruiter who uploaded verification documents and authorised jobzzoo admins can download those documents through the portal. Employers may keep their own copies of applications and CVs under their own privacy obligations.</p>
     <p>jobzzoo uses Vercel for hosting and Turso for database storage. Hosting and database processing may occur outside your country. The pages also load fonts from Google Fonts.</p>
+    <p>When automatic password reset emails are available and you request one, jobzzoo uses Brevo to deliver the reset link to your account email address.</p>
     <h2>Cookies and retention</h2>
     <p>Eligible public job listings may display Google AdSense advertisements. Google and its partners may use cookies or similar technologies to serve and measure these ads. Learn more about <a href="https://policies.google.com/technologies/partner-sites">how Google uses information from sites that use its services</a>.</p>
     <p>jobzzoo uses an essential session cookie to keep you signed in. Account, application, and verification records are kept for the operation of the service and may be kept to resolve disputes or meet legal obligations. Replacing a recruiter verification PDF removes its previous copy from the portal’s active records. An earlier CV can remain attached to an earlier application.</p>
