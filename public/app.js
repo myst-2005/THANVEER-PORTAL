@@ -193,6 +193,7 @@ const acknowledgment = (name,copy) => `<label class="policy-check">
 const privacyLink = '<a href="/privacy" target="_blank" rel="noopener">Privacy Notice</a>';
 let pendingJob = null;
 let loginRole = 'Job seeker';
+let resetToken = '';
 function auth(mode,role=loginRole) {
   if (adBoot) {
     const query = new URLSearchParams({account:mode});
@@ -223,9 +224,17 @@ function auth(mode,role=loginRole) {
       ${register?acknowledgment('termsVersion',
         `I am at least 18, agree to the <a href="/terms" target="_blank" rel="noopener">Terms and Conditions</a>, and have read the ${privacyLink}.`):''}
       ${errorMarkup}${submit(register?'Create account':job?'Log in and continue':'Log in')}
-    </form>${admin?'':`<div class="dialog-switch">${register?'Already have an account?':'New to the portal?'}
+    </form>${register?'':button('Forgot password?','forgot-password','','ghost')}${admin?'':`<div class="dialog-switch">${register?'Already have an account?':'New to the portal?'}
     <button class="text-button" data-action="${register?'login':'register'}">${register?'Log in':'Create an account'}</button></div>`}
     ${job?'<button class="text-button" data-action="close-dialog">Back to vacancy</button>':''}`);
+}
+function passwordForm(admin=false) {
+  openDialog(admin?'Change admin password':'Set a new password',`<form class="form" data-form="${admin?'admin-password':'password-reset'}">
+    ${admin?input('Current password','current','','password','required maxlength="128" autocomplete="current-password"'):''}
+    ${input('New password','password','','password',`required minlength="${admin?8:12}" maxlength="128" autocomplete="new-password"`)}
+    ${input('Confirm new password','confirm','','password','required maxlength="128" autocomplete="new-password"')}
+    ${errorMarkup}${submit('Save new password')}
+  </form>`);
 }
 function employerEntry() {
   pendingJob = null;
@@ -302,8 +311,37 @@ const download = (id,label) => `<a class="button secondary" href="/api/files/${i
 const identityTypes = { passport:'Passport', emirates_id:'Emirates ID' };
 function employerVerification(user) {
   const hasCompany = Boolean(user.company && user.about);
+  const complete = Boolean(user.identity_document && user.trade_license);
+  const guidance = user.verification==='approved'
+    ? 'Your company is verified. Your documents are on file.'
+    : complete && user.verification==='pending'
+    ? 'Both documents are on file and waiting for review. You can leave this page.'
+    : user.verification==='rejected'
+    ? 'Your verification needs attention. Replace any document that needs correcting.'
+    : 'Complete the steps below. Review begins after both documents are received.';
+  const received = (id,label,form) => id
+    ? `<div class="verification-received"><strong>Received · ${label}</strong>${download(id,`Download ${label}`)}</div>
+       <details class="verification-replace"><summary>Replace ${label.toLowerCase()}</summary>
+       <p>Upload a replacement only if the current document needs updating. Replacing it sends your verification for review again.</p>${form}</details>`
+    : form;
+  const identityLabel = identityTypes[user.identity_type] || 'identity document';
+  const identityForm = `<form class="form" data-form="verification-identity">
+        <label>Document type<select name="type" required>
+          <option value="">Select a document type</option>
+          ${Object.entries(identityTypes).map(([type,label])=>`<option value="${type}"${user.identity_type===type?' selected':''}>${label}</option>`).join('')}
+        </select></label>
+        ${fileField('Identity document',true)}
+        ${acknowledgment('privacyVersion',`I have read the ${privacyLink} and am authorised to submit this document for verification.`)}
+        ${errorMarkup}${submit(user.identity_document?'Upload replacement':'Upload identity document')}
+      </form>`;
+  const licenceForm = `<form class="form" data-form="verification-licence">
+        ${fileField('Trade licence',true)}
+        ${acknowledgment('privacyVersion',`I have read the ${privacyLink} and am authorised to submit this document for verification.`)}
+        ${errorMarkup}${submit(user.trade_license?'Upload replacement':'Upload trade licence')}
+      </form>`;
   return `<div class="panel"><h2>Company verification</h2>
     <p>Verification status ${statusBadge(user.verification)}</p>
+    <p class="verification-guidance">${guidance}</p>
     ${user.document?download(user.document,'Download previous verification PDF'):''}
     <form class="form" data-form="profile">
       ${input('Full name','name',user.name,'text','required maxlength="100"')}
@@ -313,26 +351,12 @@ function employerVerification(user) {
     </form>
     <section class="verification-step" aria-labelledby="identity-step">
       <h3 id="identity-step" tabindex="-1">1. Personal verification</h3>
-      <p>Choose a passport or Emirates ID. Only you and admins can access your verification documents.</p>
-      ${user.identity_document?download(user.identity_document,`Download ${identityTypes[user.identity_type] || 'identity document'}`):''}
-      ${hasCompany?`<form class="form" data-form="verification-identity">
-        <label>Document type<select name="type" required>
-          <option value="">Select a document type</option>
-          ${Object.entries(identityTypes).map(([type,label])=>`<option value="${type}"${user.identity_type===type?' selected':''}>${label}</option>`).join('')}
-        </select></label>
-        ${fileField('Identity document',true)}
-        ${acknowledgment('privacyVersion',`I have read the ${privacyLink} and am authorised to submit this document for verification.`)}
-        ${errorMarkup}${submit(user.identity_document?'Replace identity document':'Upload identity document')}
-      </form>`:'<p>Save your company details to start verification.</p>'}
+      <p>${user.identity_document?'Only you and admins can access this document.':'Choose a passport or Emirates ID. Only you and admins can access your verification documents.'}</p>
+      ${hasCompany?received(user.identity_document,identityLabel,identityForm):'<p>Save your company details to start verification.</p>'}
     </section>
     <section class="verification-step" aria-labelledby="licence-step">
       <h3 id="licence-step" tabindex="-1">2. Company trade licence</h3>
-      ${user.trade_license?download(user.trade_license,'Download trade licence'):''}
-      ${user.identity_document?`<form class="form" data-form="verification-licence">
-        ${fileField('Trade licence',true)}
-        ${acknowledgment('privacyVersion',`I have read the ${privacyLink} and am authorised to submit this document for verification.`)}
-        ${errorMarkup}${submit(user.trade_license?'Replace trade licence':'Upload trade licence')}
-      </form>`:'<p>Upload your identity document to unlock this step.</p>'}
+      ${user.identity_document?received(user.trade_license,'Trade licence',licenceForm):'<p>Upload your identity document to unlock this step.</p>'}
     </section>
   </div>`;
 }
@@ -380,6 +404,7 @@ function dashUser(user) {
     }
   }
   actions += button(user.active?'Disable account':'Enable account',user.active?'user-disable':'user-enable',user.id);
+  if (user.active) actions += button('Password reset','issue-password-reset',user.id);
   return row(user.company || user.name,`${user.name} · ${user.email} · ${roleName[user.role]}`,actions,
     user.about?`<p>${escape(user.about)}</p>`:'');
 }
@@ -405,7 +430,8 @@ function renderDashboard() {
     `No ${tab.toLowerCase()} yet`,'Registered accounts will appear here.');
   const canPost = user.role==='admin' || (user.role==='recruiter' && user.verification==='approved');
   $('#dashboard').innerHTML = `<div class="dash-head"><div><h1>${roleName[user.role]} dashboard</h1><p>Welcome, ${escape(user.name)}.</p></div>
-    ${canPost?button('Post a job','edit-job','','primary'):'<a class="button secondary" href="#home">Browse jobs</a>'}</div>
+    <div class="row-actions">${user.role==='admin'?button('Change password','admin-password'):''}
+    ${canPost?button('Post a job','edit-job','','primary'):'<a class="button secondary" href="#home">Browse jobs</a>'}</div></div>
     ${user.role==='admin'?stats(data):''}
     <nav class="dash-tabs" aria-label="Dashboard sections">${tabs.map(label=>`<button type="button" data-tab="${label}" class="${label===tab?'active':''}"${label===tab?' aria-current="page"':''}>${label}</button>`).join('')}</nav>${content}`;
 }
@@ -473,6 +499,30 @@ document.addEventListener('submit',async event=>{
   submitter.disabled = true;
   const body = Object.fromEntries(new FormData(form));
   try {
+    if (['password-reset','admin-password'].includes(mode)) {
+      if (body.password!==body.confirm) throw new Error('The new passwords do not match.');
+      if (mode==='admin-password') {
+        await api('/admin/password',{current:body.current,password:body.password});
+        state.user = null;
+        state.data = {};
+        await renderRoute();
+        auth('admin-login');
+      } else {
+        await api('/password-reset',{token:resetToken,password:body.password});
+        resetToken = '';
+        if (state.user) dialog.close();
+        else auth('login');
+      }
+      notify('Password updated. You can sign in with your new password.');
+      return;
+    }
+    if (mode==='issue-password-reset') {
+      const reset = await api('/users/'+form.dataset.id+'/password-reset',{});
+      const url = new URL(reset.path,location.origin).href;
+      openDialog('Password reset link',`<p class="dialog-text">Send this link only to <strong>${escape(reset.email)}</strong>. It expires in 30 minutes and can be used once.</p>
+        <label class="form">Reset link<input type="text" value="${escape(url)}" readonly></label>`);
+      return;
+    }
     if (['login','register','admin-login'].includes(mode)) {
       if (mode==='register') body.role = body.role==='Recruiter'?'recruiter':'seeker';
       if (mode==='admin-login') body.adminOnly = true;
@@ -559,6 +609,19 @@ document.addEventListener('click',async event=>{
   try {
     switch (action) {
       case 'login': auth('login'); break;
+      case 'forgot-password':
+        openDialog('Forgot your password?',`<p class="dialog-text">${adminPage?'Contact the Jobzzoo site operator to recover admin access.':'Email Jobzzoo support from the email address on your account to request a reset link.'}</p>
+          <a class="button primary" href="mailto:muhammednazilmyst@gmail.com?subject=Jobzzoo%20password%20reset">Email support</a>
+          ${button('Back to sign-in',adminPage?'admin-login':'login','','ghost')}`);
+        break;
+      case 'admin-password': passwordForm(true); break;
+      case 'issue-password-reset': {
+        const account = state.data.users?.find(user=>user.id===id && user.active);
+        if (!account) break;
+        openDialog('Create password reset link',`<p class="dialog-text">Confirm the request came from ${escape(account.email)}. A new link replaces any earlier link.</p>
+          <form class="form" data-form="issue-password-reset" data-id="${id}">${errorMarkup}${submit('Create reset link')}</form>`);
+        break;
+      }
       case 'admin-login': if (adminPage && !state.user) auth('admin-login'); break;
       case 'register': auth('register'); break;
       case 'recruiter-register': auth('register','Recruiter'); break;
@@ -636,7 +699,12 @@ const sessionTask = api('/session').then(session=>{
 await Promise.all([sessionTask,adminPage ? null : loadJobs()]);
 const accountParams = new URLSearchParams(location.search);
 const accountMode = accountParams.get('account');
-if (!adminPage && sessionLoaded && !state.user && ['login','register'].includes(accountMode)) {
+if (!adminPage && accountParams.get('recovery')==='1') {
+  resetToken = /^#reset=([a-f0-9]{64})$/.exec(location.hash)?.[1] ?? '';
+  history.replaceState(null,'',location.pathname+location.search);
+  if (resetToken) passwordForm();
+  else openDialog('Reset link unavailable',`<p class="dialog-text">Open the reset link from Jobzzoo support again, or request a new one.</p>${button('Forgot password?','forgot-password','','ghost')}`);
+} else if (!adminPage && sessionLoaded && !state.user && ['login','register'].includes(accountMode)) {
   const job = Number(accountParams.get('job'));
   if (state.jobs.some(item=>item.id===job)) pendingJob = job;
   auth(accountMode,accountParams.get('recruiter')==='1'?'Recruiter':'Job seeker');

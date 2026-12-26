@@ -169,6 +169,10 @@ h2 { font-size: clamp(24px,3vw,34px); line-height: 1.18; font-weight: 800; lette
 .panel > .button { margin-bottom: 12px; }
 .verification-step { margin-top: 20px; padding-top: 17px; border-top: 1px solid var(--line); }
 .verification-step h3 { font-size: 16px; }
+.verification-guidance, .verification-received { padding: 12px; border-radius: 10px; background: var(--linen); }
+.verification-received { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.verification-replace { margin-top: 6px; }
+.verification-replace summary { padding-block: 10px; min-height: 44px; color: var(--accent); cursor: pointer; }
 .verification-step > .button { margin-block: 8px 12px; }
 .form .policy-check { display: flex; align-items: flex-start; gap: 8px; font-size: .92rem; }
 .form .policy-check input { appearance: auto; width: 1rem; min-height: 0; height: 1rem; margin: .2em 0 0; flex: none; accent-color: var(--accent); }

@@ -34,6 +34,9 @@ const schema = `
   CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS password_resets (
+    user INTEGER PRIMARY KEY REFERENCES users(id), token TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS policy_acknowledgments (
     user INTEGER NOT NULL REFERENCES users(id),
     policy TEXT NOT NULL,
@@ -370,6 +373,58 @@ async function route(req, res, path) {
   if (method === 'POST' && path === '/api/logout') {
     if (token) await run('DELETE FROM sessions WHERE token=?',hash(token));
     cookie(res,'',0);
+    return {};
+  }
+  if (method === 'POST' && path === '/api/admin/password') {
+    allow('admin');
+    await authLimit(req);
+    const body = await json(req);
+    const current = typeof body.current === 'string' ? body.current : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    check(current.length>0 && current.length<=128 && password.length>=8 && password.length<=128,
+      400,'Enter your current password and a new password of 8–128 characters.');
+    const { password: stored } = await get('SELECT password FROM users WHERE id=?',user.id);
+    check(compare(await passwordHash(current,stored.split(':')[0]),stored),401,'Current password is incorrect.');
+    const [updated] = await database.batch([
+      { sql:"UPDATE users SET password=? WHERE id=? AND password=? AND active=1 AND role='admin'",
+        args:[await passwordHash(password),user.id,stored] },
+      { sql:'DELETE FROM sessions WHERE user=? AND changes()=1',args:[user.id] }
+    ]);
+    check(updated.changes,409,'Your password changed. Sign in and try again.');
+    cookie(res,'',0);
+    return {};
+  }
+  const resetAccount = path.match(/^\/api\/users\/([1-9]\d*)\/password-reset$/);
+  if (method === 'POST' && resetAccount) {
+    allow('admin');
+    const account = await get("SELECT id,email FROM users WHERE id=? AND active=1 AND role!='admin'",Number(resetAccount[1]));
+    check(account,404,'Active account not found.');
+    const secret = randomBytes(32).toString('hex');
+    await run(`INSERT INTO password_resets(user,token,expires) VALUES(?,?,?)
+      ON CONFLICT(user) DO UPDATE SET token=excluded.token, expires=excluded.expires`,
+    account.id,hash(secret),Date.now()+30*60*1000);
+    return { email:account.email, path:`/?recovery=1#reset=${secret}` };
+  }
+  if (method === 'POST' && path === '/api/password-reset') {
+    await authLimit(req);
+    const body = await json(req);
+    const secret = typeof body.token === 'string' ? body.token : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    check(/^[a-f0-9]{64}$/.test(secret),400,'This reset link is invalid or has expired.');
+    check(password.length>=12 && password.length<=128,400,'Use 12–128 characters for your new password.');
+    const digest = hash(secret);
+    const reset = await get('SELECT user FROM password_resets WHERE token=? AND expires>?',digest,Date.now());
+    check(reset,400,'This reset link is invalid or has expired.');
+    const encoded = await passwordHash(password);
+    const [updated] = await database.batch([
+      { sql:`UPDATE users SET password=? WHERE id=? AND active=1 AND role!='admin' AND
+        EXISTS (SELECT 1 FROM password_resets WHERE user=users.id AND token=? AND expires>?)`,
+        args:[encoded,reset.user,digest,Date.now()] },
+      { sql:'DELETE FROM sessions WHERE user=? AND changes()=1',args:[reset.user] },
+      { sql:'DELETE FROM password_resets WHERE user=? AND token=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND password=?)',
+        args:[reset.user,digest,reset.user,encoded] }
+    ]);
+    check(updated.changes,400,'This reset link is invalid or has expired.');
     return {};
   }
   if (method === 'POST' && path === '/api/profile') {
