@@ -280,6 +280,7 @@ const publicFiles = new Map([
   ['/admin',['index.html','text/html; charset=utf-8']],
   ['/style.css',['style.css','text/css; charset=utf-8']],
   ['/dubai.webp',['dubai.webp','image/webp']],
+  ['/ads.txt',['ads.txt','text/plain; charset=utf-8']],
   ['/jobzzoo-logo.png',['jobzzoo-logo.png','image/png']],
   ['/jobzzoo-icon.png',['jobzzoo-icon.png','image/png']], ['/favicon.ico',['favicon.ico','image/x-icon']]
 ]);
