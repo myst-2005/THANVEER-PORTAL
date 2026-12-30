@@ -9,7 +9,7 @@ import { waitUntil } from '@vercel/functions';
 import { policyPage, policyVersion } from './policies.mjs';
 import { canEnableFeedAds, enableFeedAds } from './feed-ads.mjs';
 import { resetEmailConfig, sendResetEmail } from './reset-email.mjs';
-import { categories, countries, currencies, employmentTypes, payPeriods, countryFromLocation,
+import { categories, countries, currencies, employmentTypes, countryFromLocation,
   formatSalaryRange, parseSalaryRange } from './public/job-fields.mjs';
 
 const hosted = process.env.VERCEL === '1';
@@ -353,8 +353,8 @@ function jobInput(body) {
   const location = field(body,'location',80);
   check(countries.includes(location),400,'Choose a country.');
   const currency = field(body,'salaryCurrency',3);
-  const period = field(body,'salaryPeriod',10);
-  check(currencies.includes(currency) && payPeriods.includes(period),400,'Choose a salary currency and pay period.');
+  check(currencies.includes(currency),400,'Choose a salary currency.');
+  check(body.salaryPeriod===undefined || body.salaryPeriod==='month',400,'Enter a monthly salary range.');
   const minText = field(body,'salaryMin',12);
   const maxText = field(body,'salaryMax',12);
   const amountPattern = /^\d{1,9}(?:\.\d{1,2})?$/;
@@ -364,7 +364,7 @@ function jobInput(body) {
     400,'Enter a salary range with a maximum greater than the minimum.');
   const values = [
     field(body,'company',100), field(body,'title',100), location,
-    field(body,'category',40), formatSalaryRange({currency,min,max,period}), field(body,'type',30),
+    field(body,'category',40), formatSalaryRange({currency,min,max,period:'month'}), field(body,'type',30),
     field(body,'description',4000), field(body,'requirements',3000), field(body,'expires',10)
   ];
   check(categories.includes(values[3]) && employmentTypes.includes(values[5]),400,'Choose a category and employment type.');

@@ -5,7 +5,6 @@ export const gulfCountries = ['United Arab Emirates','Saudi Arabia','Qatar','Oma
 export const currencies = Intl.supportedValuesOf('currency');
 const currencyByCountry = { 'United Arab Emirates':'AED', 'Saudi Arabia':'SAR', Qatar:'QAR', Oman:'OMR', Bahrain:'BHD', Kuwait:'KWD', India:'INR', 'United States':'USD', 'United Kingdom':'GBP', Canada:'CAD', Australia:'AUD' };
 export const defaultCurrency = country => currencyByCountry[country] ?? '';
-export const payPeriods = ['month','year','hour','day','week'];
 export const employmentTypes = ['Full-time','Part-time','Contract','Internship'];
 
 export const categoryTitles = {

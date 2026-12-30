@@ -1,4 +1,4 @@
-import { categories, categoryTitles, countries, currencies, employmentTypes, gulfCountries, payPeriods,
+import { categories, categoryTitles, countries, currencies, employmentTypes, gulfCountries,
   defaultCurrency, parseSalaryRange } from './job-fields.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -455,6 +455,7 @@ function renderDashboard() {
 }
 function jobEditor(job={}) {
   const salary = parseSalaryRange(job.salary);
+  const monthly = salary?.period==='month' ? salary : null;
   const titles = new Map();
   for (const title of [
     ...Object.values(categoryTitles).flat(),
@@ -482,14 +483,11 @@ function jobEditor(job={}) {
         ${input('Closing date','expires',job.expires,'date',`required min="${today()}"`)}
       </div>
     </fieldset>
-    <fieldset class="job-form-section"><legend>Salary range</legend>
+    <fieldset class="job-form-section"><legend>Monthly salary range</legend>
+      ${jobSelect('Currency','salaryCurrency',currencies,salary?.currency || defaultCurrency(job.location),'Choose a currency')}
       <div class="split">
-        ${jobSelect('Currency','salaryCurrency',currencies,salary?.currency || defaultCurrency(job.location),'Choose a currency')}
-        ${jobSelect('Pay period','salaryPeriod',payPeriods,salary?.period || 'month')}
-      </div>
-      <div class="split">
-        ${input('Minimum pay','salaryMin',salary?.min,'number','required min="0.01" max="999999999.99" step="0.01" inputmode="decimal" placeholder="e.g. 4000"')}
-        ${input('Maximum pay','salaryMax',salary?.max,'number','required min="0.01" max="999999999.99" step="0.01" inputmode="decimal" placeholder="e.g. 6000"')}
+        ${input('Minimum per month','salaryMin',monthly?.min,'number','required min="0.01" max="999999999.99" step="0.01" inputmode="decimal" placeholder="e.g. 4000"')}
+        ${input('Maximum per month','salaryMax',monthly?.max,'number','required min="0.01" max="999999999.99" step="0.01" inputmode="decimal" placeholder="e.g. 6000"')}
       </div>
     </fieldset>
     <fieldset class="job-form-section"><legend>About the job</legend>
