@@ -9,6 +9,8 @@ import { waitUntil } from '@vercel/functions';
 import { policyPage, policyVersion } from './policies.mjs';
 import { canEnableFeedAds, enableFeedAds } from './feed-ads.mjs';
 import { resetEmailConfig, sendResetEmail } from './reset-email.mjs';
+import { categories, countries, currencies, employmentTypes, payPeriods, countryFromLocation,
+  formatSalaryRange, parseSalaryRange } from './public/job-fields.mjs';
 
 const hosted = process.env.VERCEL === '1';
 const demo = !hosted && !process.env.TURSO_DATABASE_URL && process.argv.includes('--demo');
@@ -162,8 +164,6 @@ if (demo && !await get('SELECT id FROM users WHERE email=?',DEMO_RECRUITER_EMAIL
   'Demo Recruiter', DEMO_RECRUITER_EMAIL, await passwordHash('ThanveerRecruiter2026!'),
   'Demo Gulf Recruitment', 'Fictional company for testing recruiter features.');
 }
-const categories = ['IT & Software','Sales & Marketing','Healthcare','Hospitality','Education','Office & Admin'];
-const types = ['Full-time','Part-time','Contract','Internship'];
 if (demo && !await get("SELECT id FROM users WHERE email='listings@example.test'")) {
   const owner = (await run("INSERT INTO users(name,email,password,role,verification) VALUES(?,?,?,'recruiter','approved')",
     'Demo Listings', 'listings@example.test', await passwordHash(randomBytes(32).toString('hex')))).lastInsertRowid;
@@ -178,8 +178,8 @@ if (demo && !await get("SELECT id FROM users WHERE email='listings@example.test'
   for (const [title, company, location, salary, category] of samples) {
     await run(`INSERT INTO jobs(owner,company,title,location,category,salary,type,description,requirements,status,expires)
       VALUES(?,?,?,?,?,?,'Full-time',?,?,'live',date('now','+60 days'))`,
-    owner, company, title, location, categories[category], salary,
-    `Join ${company} as a ${title.toLowerCase()} in ${location}. Work with a local team and help deliver an excellent experience for our customers and community.`,
+    owner, company, title, countryFromLocation(location), categories[category], formatSalaryRange(parseSalaryRange(salary)),
+    `Join ${company} as a ${title.toLowerCase()} in India. Work with a local team and help deliver an excellent experience for our customers and community.`,
     'Relevant qualifications, clear communication and the ability to work collaboratively.');
   }
 }
@@ -199,8 +199,8 @@ if (demo && !await get("SELECT name FROM demo_fixtures WHERE name='gulf-jobs'"))
       for (const [title, company, location, salary, category] of samples) {
         await run(`INSERT INTO jobs(owner,company,title,location,category,salary,type,description,requirements,status,expires)
           VALUES(?,?,?,?,?,?,'Full-time',?,?,'live',date('now','+60 days'))`,
-        owner, company, title, location, categories[category], salary,
-        `Join ${company} as a ${title.toLowerCase()} in ${location}.`,
+        owner, company, title, countryFromLocation(location), categories[category], formatSalaryRange(parseSalaryRange(salary)),
+        `Join ${company} as a ${title.toLowerCase()} in ${countryFromLocation(location)}.`,
         'Relevant qualifications and experience, clear communication, and the ability to work with a team.');
       }
     }
@@ -286,8 +286,15 @@ async function submitRecruiterDocument(user, slot, body) {
 const jobSelect = `SELECT j.*, (u.verification='approved' OR u.role='admin') AS verified
   FROM jobs j JOIN users u ON u.id=j.owner`;
 const visible = "j.status='live' AND j.expires>=? AND u.active=1 AND (u.verification='approved' OR u.role='admin')";
+const applicantSelect = `SELECT a.id,a.status,a.created,a.cv,j.title,u.name,u.email,u.qualifications,u.skills,u.experience
+  FROM applications a JOIN jobs j ON a.job=j.id JOIN users u ON a.seeker=u.id`;
+function presentJob(job) {
+  const salary = parseSalaryRange(job.salary);
+  return { ...job, location:countryFromLocation(job.location), salary:salary ? formatSalaryRange(salary) : '' };
+}
 const publicFiles = new Map([
   ['/', ['index.html','text/html; charset=utf-8']], ['/app.js',['app.js','text/javascript; charset=utf-8']],
+  ['/job-fields.mjs',['job-fields.mjs','text/javascript; charset=utf-8']],
   ['/admin',['index.html','text/html; charset=utf-8']],
   ['/style.css',['style.css','text/css; charset=utf-8']],
   ['/dubai.webp',['dubai.webp','image/webp']],
@@ -343,12 +350,24 @@ function cookie(res, value, age) {
   res.setHeader('Set-Cookie', `${secure ? '__Host-tk' : 'tk'}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? '; Secure' : ''}`);
 }
 function jobInput(body) {
+  const location = field(body,'location',80);
+  check(countries.includes(location),400,'Choose a country.');
+  const currency = field(body,'salaryCurrency',3);
+  const period = field(body,'salaryPeriod',10);
+  check(currencies.includes(currency) && payPeriods.includes(period),400,'Choose a salary currency and pay period.');
+  const minText = field(body,'salaryMin',12);
+  const maxText = field(body,'salaryMax',12);
+  const amountPattern = /^\d{1,9}(?:\.\d{1,2})?$/;
+  const min = Number(minText);
+  const max = Number(maxText);
+  check(amountPattern.test(minText) && amountPattern.test(maxText) && min > 0 && max > min,
+    400,'Enter a salary range with a maximum greater than the minimum.');
   const values = [
-    field(body,'company',100), field(body,'title',100), field(body,'location',80),
-    field(body,'category',40), field(body,'salary',80), field(body,'type',30),
+    field(body,'company',100), field(body,'title',100), location,
+    field(body,'category',40), formatSalaryRange({currency,min,max,period}), field(body,'type',30),
     field(body,'description',4000), field(body,'requirements',3000), field(body,'expires',10)
   ];
-  check(categories.includes(values[3]) && types.includes(values[5]),400,'Choose a category and employment type.');
+  check(categories.includes(values[3]) && employmentTypes.includes(values[5]),400,'Choose a category and employment type.');
   const expiry = new Date(values[8] + 'T00:00:00Z');
   check(Number.isFinite(+expiry) && expiry.toISOString().slice(0,10) === values[8] && values[8] >= isoDate(),
     400,'Choose a valid closing date on or after today.');
@@ -371,7 +390,7 @@ async function route(req, res, path) {
   }
   if (method === 'GET' && path === '/api/session') return { user: user || null, demo, uploadLimitMb, policyVersion, passwordResetEmailAvailable:Boolean(resetEmail) };
   if (method === 'GET' && path === '/api/jobs') {
-    return all(`${jobSelect} WHERE ${visible} ORDER BY j.created DESC,j.id DESC`, isoDate());
+    return (await all(`${jobSelect} WHERE ${visible} ORDER BY j.created DESC,j.id DESC`, isoDate())).map(presentJob);
   }
   if (method === 'POST' && ['/api/login','/api/register'].includes(path)) {
     const authClient = await authLimit(req);
@@ -509,18 +528,22 @@ async function route(req, res, path) {
   }
   if (method === 'GET' && path === '/api/dashboard') {
     allow('seeker','recruiter','admin');
-    if (user.role === 'seeker') return { applications: await all(`SELECT a.id,a.status,a.created,j.title,j.company,j.location
-      FROM applications a JOIN jobs j ON a.job=j.id WHERE a.seeker=? ORDER BY a.id DESC`,user.id) };
+    if (user.role === 'seeker') {
+      const applications = await all(`SELECT a.id,a.status,a.created,j.title,j.company,j.location
+        FROM applications a JOIN jobs j ON a.job=j.id WHERE a.seeker=? ORDER BY a.id DESC`,user.id);
+      return { applications: applications.map(application=>({ ...application, location:countryFromLocation(application.location) })) };
+    }
     if (user.role === 'recruiter') return {
-      jobs: await all(`${jobSelect} WHERE j.owner=? ORDER BY j.id DESC`,user.id),
-      applications: await all(`SELECT a.id,a.status,a.created,a.cv,j.title,u.name,u.email,u.qualifications,u.skills,u.experience
-        FROM applications a JOIN jobs j ON a.job=j.id JOIN users u ON a.seeker=u.id WHERE j.owner=? ORDER BY a.id DESC`,user.id)
+      jobs: (await all(`${jobSelect} WHERE j.owner=? ORDER BY j.id DESC`,user.id)).map(presentJob),
+      applications: await all(`${applicantSelect} WHERE j.owner=? ORDER BY a.id DESC`,user.id)
     };
+    const applicants = await all(`${applicantSelect} ORDER BY a.id DESC`);
     return {
-      users: await all(`SELECT u.id,u.name,u.email,u.role,u.company,u.about,u.verification,u.document,u.active,${verificationFields}
+      users: await all(`SELECT u.id,u.name,u.email,u.role,u.company,u.about,u.verification,u.document,u.cv,u.active,${verificationFields}
         FROM users u ${verificationJoins} WHERE u.role!='admin' ORDER BY u.id DESC`),
-      jobs: await all(`${jobSelect} ORDER BY j.id DESC`),
-      applications: (await get('SELECT COUNT(*) AS total FROM applications')).total,
+      jobs: (await all(`${jobSelect} ORDER BY j.id DESC`)).map(presentJob),
+      applications: applicants.length,
+      applicants,
       live: (await get(`SELECT COUNT(*) AS total FROM jobs j JOIN users u ON u.id=j.owner WHERE ${visible}`,isoDate())).total
     };
   }
@@ -606,7 +629,7 @@ async function route(req, res, path) {
     await run('UPDATE applications SET status=? WHERE id=?', status,id);
     return {};
   }
-  match = path.match(/^\/api\/files\/(\d+)$/);
+  match = path.match(/^\/api\/files\/(\d+)(\/preview)?$/);
   if (method === 'GET' && match) {
     allow('seeker','recruiter','admin');
     const file = await get(`SELECT f.name,f.data FROM files f WHERE f.id=? AND (
@@ -615,14 +638,16 @@ async function route(req, res, path) {
         SELECT 1 FROM applications a JOIN jobs j ON a.job=j.id WHERE a.cv=f.id AND j.owner=?
       ))
       OR (?='admin' AND (
-        EXISTS(SELECT 1 FROM users WHERE document=f.id)
+        EXISTS(SELECT 1 FROM users WHERE document=f.id OR cv=f.id)
         OR EXISTS(SELECT 1 FROM recruiter_documents WHERE file_id=f.id)
+        OR EXISTS(SELECT 1 FROM applications WHERE cv=f.id)
       ))
     )`,Number(match[1]),user.id,user.role,user.id,user.role);
     check(file,404,'File not found.');
     const encodedName = encodeURIComponent(file.name.toWellFormed()).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16));
-    res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':`attachment; filename*=UTF-8''${encodedName}`,
-      'Content-Security-Policy':'sandbox','Cross-Origin-Resource-Policy':'same-origin'});
+    const disposition = match[2] ? 'inline' : 'attachment';
+    res.writeHead(200,{'Content-Type':'application/pdf','Content-Disposition':`${disposition}; filename*=UTF-8''${encodedName}`,
+      'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'Cross-Origin-Resource-Policy':'same-origin'});
     res.end(Buffer.from(file.data));
     return;
   }

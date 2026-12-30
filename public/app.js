@@ -1,3 +1,6 @@
+import { categories, categoryTitles, countries, currencies, employmentTypes, gulfCountries, payPeriods,
+  defaultCurrency, parseSalaryRange } from './job-fields.mjs';
+
 const $ = selector => document.querySelector(selector);
 const adBoot = $('script[data-feed-ads]');
 let sessionLoaded = false;
@@ -17,16 +20,14 @@ const paths = {
   office:'<path d="M4 21h16M6 21V4h12v17M9 8h1m4 0h1m-6 4h1m4 0h1m-4 9v-4h2v4"/>',
   check:'<path d="m12 2 2.5 2 3.2.2 1.1 3 2.4 2-1 3 .4 3.2-2.9 1.5-1.7 2.7-3-1-3 1-1.7-2.7-2.9-1.5.4-3.2-1-3 2.4-2 1.1-3 3.2-.2L12 2Z"/><path d="m9 11 2 2 4-4"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  eye:'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',
+  camera:'<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/>',
   chevron:'<path d="m6 9 6 6 6-6"/>'
 };
 const icon = key => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]}</svg>`;
 const escape = value => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const categories = ['IT & Software','Sales & Marketing','Healthcare','Hospitality','Education','Office & Admin'];
-const categoryIcons = ['code','trend','health','bell','book','office'];
-const types = ['Full-time','Part-time','Contract','Internship'];
-const gulfLocations = /\b(?:gcc|gulf|uae|united arab emirates|dubai|abu dhabi|sharjah|ajman|ras al khaimah|fujairah|umm al quwain|saudi arabia|ksa|riyadh|jeddah|dammam|qatar|doha|oman|muscat|bahrain|manama|kuwait)\b/i;
-const keralaLocations = /\b(?:kerala|kannur|thalassery|taliparamba|mattannur|payyambalam|kochi|ernakulam|kozhikode|calicut|kasaragod|thrissur|kollam|alappuzha|wayanad|palakkad|malappuram|kottayam|pathanamthitta|idukki|thiruvananthapuram|trivandrum)\b/i;
-const uaeLocations = /\b(?:uae|united arab emirates|dubai|abu dhabi|sharjah|ajman|ras al khaimah|fujairah|umm al quwain)\b/i;
+const categoryIcons = ['code','trend','health','bell','book','office','camera','bell'];
+const categoryTone = index => Math.max(0,index) % 6 + 1;
 const statuses = ['Submitted','In review','Shortlisted','Rejected','Hired'];
 const roleName = { seeker:'Job seeker', recruiter:'Recruiter', admin:'Admin' };
 const state = { user:null, jobs:[], demo:false, query:'', location:'', category:'', data:{}, tab:'', jobError:'', jobsLoading:true, resumeJob:null, uploadLimitMb:5, policyVersion:'', passwordResetEmailAvailable:false };
@@ -64,12 +65,10 @@ const prettyDate = value => new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',
 const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const isExpired = job => job.expires < today();
 function locationMatches(location, filter) {
-  const query = filter.toLowerCase().replace(/[.]/g,'');
-  if (['gcc','gulf','the gulf','gulf countries'].includes(query)) return gulfLocations.test(location);
-  if (['uae','united arab emirates'].includes(query)) return uaeLocations.test(location);
-  if (query==='kerala') return keralaLocations.test(location);
-  return location.toLowerCase().includes(query);
+  if (filter==='GCC') return gulfCountries.includes(location);
+  return !filter || location===filter;
 }
+$('#search-form').elements.location.insertAdjacentHTML('beforeend',options(countries));
 
 function renderHeader() {
   $('#header-actions').innerHTML = adminPage
@@ -81,13 +80,13 @@ function renderHeader() {
   $('.main-nav a').classList.toggle('active',location.hash!=='#dashboard');
 }
 function jobCard(job) {
-  const tone = categories.indexOf(job.category)+1;
+  const tone = categoryTone(categories.indexOf(job.category));
   const initials = job.company.split(/\s+/).slice(0,2).map(word=>word[0]?.toUpperCase()??'').join('');
   return `<article class="job-card">
     <div class="job-top"><div class="company"><span class="tile tone-${tone}">${escape(initials)}</span><span>${escape(job.company)}</span></div>${job.verified?verifiedBadge():''}</div>
     <h3><button class="job-title" data-action="details" data-id="${job.id}">${escape(job.title)}</button></h3>
-    <div class="metadata job-meta"><span>${icon('pin')} ${escape(job.location)}</span><span>${icon('brief')} ${escape(job.type)}</span></div>
-    <div class="job-foot"><span class="salary">${escape(job.salary)}</span><span class="view-job" aria-hidden="true">${icon('arrow')}</span></div>
+    <div class="metadata job-meta"><span>${icon('pin')} ${escape(job.location || 'Country not specified')}</span><span>${icon('brief')} ${escape(job.type)}</span></div>
+    <div class="job-foot"><span class="salary">${escape(job.salary || 'Salary range unavailable')}</span><span class="view-job" aria-hidden="true">${icon('arrow')}</span></div>
   </article>`;
 }
 function renderHome() {
@@ -97,12 +96,12 @@ function renderHome() {
     return terms.every(term=>searchable.includes(term)) && locationMatches(job.location,state.location);
   });
   $('#hero-description').textContent = state.demo
-    ? 'Explore demo vacancies in Dubai, across the GCC, and in Kerala.'
-    : 'Explore vacancies from verified employers in Dubai, across the GCC, and in Kerala.';
+    ? 'Explore demo vacancies across the Gulf and India.'
+    : 'Explore vacancies from verified employers across the Gulf and India.';
   $('#category-grid').innerHTML = categories.map((category,index)=>{
     const count = matches.filter(job=>job.category===category).length;
     return `<button class="category-card ${state.category===category?'selected':''}" data-category="${escape(category)}" aria-pressed="${state.category===category}">
-      <span class="tile tone-${index+1}">${icon(categoryIcons[index])}</span><span class="category-copy"><strong>${escape(category)}</strong>
+      <span class="tile tone-${categoryTone(index)}">${icon(categoryIcons[index] ?? 'brief')}</span><span class="category-copy"><strong>${escape(category)}</strong>
       <small>${count} ${count===1?'job':'jobs'}</small></span><span class="category-arrow">${icon('external')}</span></button>`;
   }).join('');
   document.querySelectorAll('.popular [data-location]').forEach(chip=>{
@@ -266,8 +265,8 @@ function employerEntry() {
 function details(job) {
   if (!job) return;
   openDialog(job.title,`<p class="vacancy-company">${escape(job.company)} ${job.verified?verifiedBadge():''}</p>
-    <div class="vacancy-facts"><strong class="salary">${escape(job.salary)}</strong>
-      <div class="metadata"><span>${icon('pin')} ${escape(job.location)}</span><span>${icon('brief')} ${escape(job.type)}</span><span>${escape(job.category)}</span></div></div>
+    <div class="vacancy-facts"><strong class="salary">${escape(job.salary || 'Salary range unavailable')}</strong>
+      <div class="metadata"><span>${icon('pin')} ${escape(job.location || 'Country not specified')}</span><span>${icon('brief')} ${escape(job.type)}</span><span>${escape(job.category)}</span></div></div>
     <div class="details"><h3>About the role</h3><p>${escape(job.description)}</p></div>
     <div class="details"><h3>Requirements</h3><p>${escape(job.requirements)}</p></div>
     <div class="details"><h3>Apply by</h3><p>${prettyDate(job.expires)}</p></div>
@@ -321,6 +320,8 @@ function list(rows,title,description) {
   return rows.length ? `<div class="dash-list">${rows.join('')}</div>` : empty(title,description);
 }
 const download = (id,label) => `<a class="button secondary" href="/api/files/${id}">${label}</a>`;
+const preview = (id,label) => `<a class="button secondary file-preview" href="/api/files/${id}/preview"
+  target="_blank" rel="noopener" title="Opens in a new tab">${icon('eye')} View ${escape(label)}</a>`;
 const identityTypes = { passport:'Passport', emirates_id:'Emirates ID' };
 function employerVerification(user) {
   const hasCompany = Boolean(user.company && user.about);
@@ -377,7 +378,7 @@ function profile() {
   const user = state.user;
   if (user.role==='recruiter') return employerVerification(user);
   return `<div class="panel"><h2>Your profile</h2>
-    <p>Your CV is shared with the employer when you submit an application.</p>
+    <p>Portal admins can view your CV. Employers receive the uploaded CV when you apply to their jobs.</p>
     <form class="form" data-form="profile">
       ${input('Full name','name',user.name,'text','required maxlength="100"')}
       ${input('Phone number','phone',user.phone,'tel','maxlength="40"')}
@@ -395,20 +396,20 @@ function dashJob(job) {
   if (admin && !isExpired(job) && job.status!=='live') actions += button('Publish','job-live',job.id,'primary');
   if (admin && job.status==='pending') actions += button('Reject','job-rejected',job.id);
   if (['live','pending'].includes(job.status)) actions += button('Close','job-closed',job.id);
-  return row(job.title,`${job.company} · ${job.location} · Closes ${prettyDate(job.expires)}`,actions);
+  return row(job.title,`${job.company} · ${job.location || 'Country not specified'} · Closes ${prettyDate(job.expires)}`,actions);
 }
 function dashApplicant(application) {
   return row(application.name,`${application.title} · ${application.email}`,
-    statusBadge(application.status)+download(application.cv,'Download CV')+button('Update status','applicant-status',application.id),
+    statusBadge(application.status)+preview(application.cv,'CV')+download(application.cv,'Download CV')+button('Update status','applicant-status',application.id),
     [application.qualifications,application.skills,application.experience].filter(Boolean).map(text=>`<p>${escape(text)}</p>`).join(''));
 }
 function dashUser(user) {
   let actions = '';
   if (user.role==='recruiter') {
     actions += statusBadge(user.verification);
-    if (user.identity_document) actions += download(user.identity_document,identityTypes[user.identity_type] || 'Identity document');
-    if (user.trade_license) actions += download(user.trade_license,'Trade licence');
-    if (user.document) actions += download(user.document,'Previous verification PDF');
+    if (user.identity_document) actions += preview(user.identity_document,identityTypes[user.identity_type] || 'identity document');
+    if (user.trade_license) actions += preview(user.trade_license,'trade licence');
+    if (user.document) actions += preview(user.document,'previous verification PDF');
     if (user.identity_document && user.trade_license && user.verification!=='approved') {
       actions += button('Approve','user-approve',user.id,'primary');
     }
@@ -416,6 +417,7 @@ function dashUser(user) {
       actions += button('Reject','user-reject',user.id);
     }
   }
+  if (user.role==='seeker' && user.cv) actions += preview(user.cv,'CV');
   actions += button(user.active?'Disable account':'Enable account',user.active?'user-disable':'user-enable',user.id);
   if (user.active) actions += button('Password reset','issue-password-reset',user.id);
   return row(user.company || user.name,`${user.name} · ${user.email} · ${roleName[user.role]}`,actions,
@@ -429,7 +431,7 @@ function stats(data) {
 function renderDashboard() {
   const { user, data } = state;
   const tabs = user.role==='seeker'?['My applications','My profile']:
-    user.role==='recruiter'?['Job postings','Applicants','Company verification']:['Job postings','Recruiters','Job seekers'];
+    user.role==='recruiter'?['Job postings','Applicants','Company verification']:['Job postings','Applicants','Recruiters','Job seekers'];
   if (!tabs.includes(state.tab)) state.tab = user.role==='recruiter'&&user.verification!=='approved'?'Company verification':tabs[0];
   const tab = state.tab;
   let content;
@@ -438,7 +440,10 @@ function renderDashboard() {
     `${item.company} · Applied ${prettyDate(item.created)}`,statusBadge(item.status))), 'No applications yet','Your applications and their status will appear here.');
   if (tab==='Job postings') content = list(data.jobs.map(dashJob),'No job postings yet',
     user.role==='recruiter'&&user.verification!=='approved'?'Complete personal and company verification before posting a job.':'Add a vacancy to start recruiting.');
-  if (tab==='Applicants') content = list(data.applications.map(dashApplicant),'No applicants yet','Applications to your jobs will appear here.');
+  if (tab==='Applicants') {
+    const applications = user.role==='admin' ? data.applicants : data.applications;
+    content = list(applications.map(dashApplicant),'No applicants yet',user.role==='admin'?'Submitted applications will appear here.':'Applications to your jobs will appear here.');
+  }
   if (tab==='Recruiters' || tab==='Job seekers') content = list(data.users.filter(item=>item.role===(tab==='Recruiters'?'recruiter':'seeker')).map(dashUser),
     `No ${tab.toLowerCase()} yet`,'Registered accounts will appear here.');
   const canPost = user.role==='admin' || (user.role==='recruiter' && user.verification==='approved');
@@ -449,16 +454,51 @@ function renderDashboard() {
     <nav class="dash-tabs" aria-label="Dashboard sections">${tabs.map(label=>`<button type="button" data-tab="${label}" class="${label===tab?'active':''}"${label===tab?' aria-current="page"':''}>${label}</button>`).join('')}</nav>${content}`;
 }
 function jobEditor(job={}) {
-  openDialog(job.id?'Edit vacancy':'Post a job',`<form class="form" data-form="job" data-id="${job.id||''}">
-    ${input('Job title','title',job.title,'text','required maxlength="100"')}
-    ${state.user.role==='admin'?input('Company name','company',job.company,'text','required maxlength="100"'):''}
-    <div class="split">${input('City and country','location',job.location,'text','required maxlength="80" placeholder="Dubai, UAE"')}${input('Salary','salary',job.salary,'text','required maxlength="80" placeholder="AED 4,000 per month"')}</div>
-    <div class="split">${select('Category','category',categories,job.category)}${select('Employment type','type',types,job.type)}</div>
-    ${input('Closing date','expires',job.expires,'date',`required min="${today()}"`)}
-    ${textarea('Job description','description',job.description,'required maxlength="4000"')}
-    ${textarea('Requirements','requirements',job.requirements,'required maxlength="3000"')}
+  const salary = parseSalaryRange(job.salary);
+  const titles = new Map();
+  for (const title of [
+    ...Object.values(categoryTitles).flat(),
+    ...state.jobs.map(item=>item.title),
+    ...state.data.jobs.map(item=>item.title),
+  ]) {
+    if (!titles.has(title.toLowerCase())) titles.set(title.toLowerCase(),title);
+  }
+  const jobSelect = (label,key,values,selected,placeholder) =>
+    `<label>${label}<select name="${key}" required>
+      ${placeholder?`<option value="">${placeholder}</option>`:''}${options(values,selected)}
+    </select></label>`;
+  openDialog(job.id?'Edit vacancy':'Post a job',`<form class="form job-form" data-form="job" data-id="${job.id||''}">
+    <fieldset class="job-form-section"><legend>Role details</legend>
+      <label>Job title<input name="title" list="job-titles" autocomplete="off" value="${escape(job.title)}"
+        required maxlength="100" placeholder="e.g. CCTV Technician"><small>Start typing to find a title, or enter your own.</small></label>
+      <datalist id="job-titles">${options([...titles.values()].sort((a,b)=>a.localeCompare(b)))}</datalist>
+      ${state.user.role==='admin'?input('Company name','company',job.company,'text','required maxlength="100"'):''}
+      <div class="split">
+        ${jobSelect('Category','category',categories,job.category,'Choose a category')}
+        ${jobSelect('Country','location',countries,job.location,'Choose a country')}
+      </div>
+      <div class="split">
+        ${select('Employment type','type',employmentTypes,job.type)}
+        ${input('Closing date','expires',job.expires,'date',`required min="${today()}"`)}
+      </div>
+    </fieldset>
+    <fieldset class="job-form-section"><legend>Salary range</legend>
+      <div class="split">
+        ${jobSelect('Currency','salaryCurrency',currencies,salary?.currency || defaultCurrency(job.location),'Choose a currency')}
+        ${jobSelect('Pay period','salaryPeriod',payPeriods,salary?.period || 'month')}
+      </div>
+      <div class="split">
+        ${input('Minimum pay','salaryMin',salary?.min,'number','required min="0.01" max="999999999.99" step="0.01" inputmode="decimal" placeholder="e.g. 4000"')}
+        ${input('Maximum pay','salaryMax',salary?.max,'number','required min="0.01" max="999999999.99" step="0.01" inputmode="decimal" placeholder="e.g. 6000"')}
+      </div>
+    </fieldset>
+    <fieldset class="job-form-section"><legend>About the job</legend>
+      ${textarea('Job description','description',job.description,'required maxlength="4000" placeholder="Describe the work and day-to-day responsibilities."')}
+      ${textarea('Requirements','requirements',job.requirements,'required maxlength="3000" placeholder="List the essential skills, experience or qualifications."')}
+    </fieldset>
     ${state.user.role==='admin'?select('Publication','status',['Publish now','Save for review'],job.status==='live'||!job.id?'Publish now':'Save for review'):'<p class="dialog-text">An admin reviews vacancies before publication.</p>'}
     ${errorMarkup}${submit(state.user.role==='admin'?'Save vacancy':'Submit for review')}</form>`);
+  dialog.querySelector('[name="location"]').dataset.previousCountry = job.location || '';
 }
 async function filePayload(file) {
   if (file.size > state.uploadLimitMb*1024*1024) throw new Error(`Select a PDF up to ${state.uploadLimitMb} MB.`);
@@ -699,6 +739,23 @@ dialog.addEventListener('cancel',event=>{
   dismissDialog();
 });
 $('#sort').addEventListener('change',renderHome);
+dialog.addEventListener('change',event=>{
+  const field = event.target;
+  const form = field.form;
+  if (form?.dataset.form!=='job') return;
+  if (field.name==='location') {
+    const currency = form.elements.salaryCurrency;
+    if (!currency.value || currency.value===defaultCurrency(field.dataset.previousCountry)) {
+      currency.value = defaultCurrency(field.value);
+    }
+    field.dataset.previousCountry = field.value;
+  }
+  if (field.name==='title' && !form.elements.category.value) {
+    const title = field.value.trim().toLowerCase();
+    const matches = categories.filter(category=>categoryTitles[category].some(item=>item.toLowerCase()===title));
+    if (matches.length===1) form.elements.category.value = matches[0];
+  }
+});
 window.addEventListener('hashchange',renderRoute);
 renderHeader();
 renderHome();

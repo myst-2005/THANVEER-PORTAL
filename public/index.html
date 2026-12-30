@@ -39,19 +39,18 @@
             <p id="hero-description">Explore vacancies from verified employers in Dubai, across the GCC, and in Kerala.</p>
             <form id="search-form" class="searchbar" role="search" aria-label="Find jobs">
               <label><span class="search-icon" data-icon="search"></span><span class="field-wrap"><b>Job or keyword</b><input name="query" placeholder="e.g. Sales executive" aria-label="Job title, keyword or company"></span></label>
-              <label><span class="search-icon" data-icon="pin"></span><span class="field-wrap"><b>Location</b><input name="location" placeholder="e.g. Dubai" aria-label="City, country or region" list="locations"></span></label>
-              <datalist id="locations"><option>Dubai</option><option>UAE</option><option>GCC</option><option>Saudi Arabia</option><option>Qatar</option><option>Oman</option><option>Bahrain</option><option>Kuwait</option><option>Kerala</option><option>Kannur</option></datalist>
+              <label><span class="search-icon" data-icon="pin"></span><span class="field-wrap"><b>Country</b><select name="location" aria-label="Job country"><option value="">All countries</option><option value="GCC">Gulf countries (GCC)</option></select></span></label>
               <button class="button primary" type="submit">Search jobs <span data-icon="arrow"></span></button>
             </form>
-            <div class="popular"><strong>Popular locations</strong>
-              <button type="button" data-location="Dubai">Dubai</button><button type="button" data-location="GCC">GCC</button><button type="button" data-location="Saudi Arabia">Saudi Arabia</button><button type="button" data-location="Qatar">Qatar</button><button type="button" data-location="Kerala">Kerala</button>
+            <div class="popular"><strong>Popular countries</strong>
+              <button type="button" data-location="United Arab Emirates">UAE</button><button type="button" data-location="Saudi Arabia">Saudi Arabia</button><button type="button" data-location="Qatar">Qatar</button><button type="button" data-location="India">India</button>
             </div>
           </div>
           <div class="hero-media">
             <img src="/dubai.webp" alt="" fetchpriority="high" width="1024" height="1280">
-            <button class="hero-location" type="button" data-location="Dubai">
+            <button class="hero-location" type="button" data-location="United Arab Emirates">
               <span class="spot-icon" data-icon="pin"></span>
-              <span><b>Explore jobs in Dubai</b><small>United Arab Emirates</small></span>
+              <span><b>Explore jobs in the UAE</b><small>United Arab Emirates</small></span>
               <span class="spot-arrow" data-icon="external"></span>
             </button>
           </div>

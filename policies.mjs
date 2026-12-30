@@ -1,4 +1,4 @@
-export const policyVersion = '2';
+export const policyVersion = '3';
 const operator = 'Mohammed Nazil K, Kerala, India';
 const contact = 'muhammednazilmyst@gmail.com';
 const contactLink = `<a href="mailto:${contact}">${contact}</a>`;
@@ -28,7 +28,7 @@ const pages = {
       <li>Session data and security records support sign-in, abuse prevention, and troubleshooting.</li>
     </ul>
     <h2>Who can access the information</h2>
-    <p>When you apply, the relevant employer can view your application details and download the CV you submitted. The recruiter who uploaded verification documents and authorised jobzzoo admins can download those documents through the portal. Employers may keep their own copies of applications and CVs under their own privacy obligations.</p>
+    <p>When you apply, the relevant employer can view your application details and access the CV you submitted. Authorised jobzzoo admins can view CVs on job seeker profiles and applications. The recruiter who uploaded verification documents and authorised jobzzoo admins can access those documents through the portal. Employers may keep their own copies of applications and CVs under their own privacy obligations.</p>
     <p>jobzzoo uses Vercel for hosting and Turso for database storage. Hosting and database processing may occur outside your country. The pages also load fonts from Google Fonts.</p>
     <p>When automatic password reset emails are available and you request one, jobzzoo uses Brevo to deliver the reset link to your account email address.</p>
     <h2>Cookies and retention</h2>
